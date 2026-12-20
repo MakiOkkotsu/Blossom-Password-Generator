@@ -42,12 +42,12 @@ def generate_password(
     entropy = length * math.log2(len(all_chars))
 
     if entropy < 60:
-        tier = "Soft"
+        tier = "Bud"
     elif entropy < 80:
-        tier = "Strong"
+        tier = "Floret"
     elif entropy < 100:
-        tier = "Very Strong"
+        tier = "Fluffy Blossom"
     else:
-        tier = "Ultra Blossom 🌸"
+        tier = "Full Bloom!🌸"
 
     return password, entropy, tier
