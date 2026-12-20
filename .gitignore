@@ -1,0 +1,14 @@
+# Created by venv; see https://docs.python.org/3/library/venv.html
+venv/
+__pycache__/
+build/
+dist/
+*.spec
+*.enc
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx

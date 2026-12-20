@@ -1,0 +1,4 @@
+customtkinter
+cryptography
+yubikey-manager
+pyinstaller
