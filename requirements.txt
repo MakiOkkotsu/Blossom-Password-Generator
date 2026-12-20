@@ -1,3 +1,2 @@
-customtkinter
-cryptography
-pyinstaller
+cryptography==51.0.1
+pyinstaller==6.22.3

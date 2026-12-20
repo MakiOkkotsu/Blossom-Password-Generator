@@ -1,4 +1,7 @@
-"""Assess user-entered passwords locally against common weak patterns."""
+"""Assess passwords locally with common-pattern checks and bit estimates.
+
+Short-password guidance distinguishes the educational minimum from a recommendation.
+"""
 
 import math
 import re
@@ -186,7 +189,12 @@ def assess_password(password: str) -> tuple[str, Optional[float], str]:
         )
 
     if len(password) < 8:
-        return "Weak", estimated_bits, "Use at least 8 characters; longer is better."
+        return (
+            "Weak",
+            estimated_bits,
+            "Eight characters are allowed for educational use only, not recommended "
+            "for real accounts. Choose a longer, unique password.",
+        )
 
     if estimated_bits < 60:
         return (

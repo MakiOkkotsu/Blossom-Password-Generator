@@ -2,34 +2,150 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<title>Blossom Step-by-Step Guide</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Blossom Setup and Use Guide</title>
 <style>
-  body { font-family: Segoe UI, Arial, sans-serif; color: #5c374c; background: #fff0f5; margin: 28px; }
-  h1 { background: #bce7fd; padding: 14px 18px; border-radius: 12px; border: 2px solid #f9c6d4; }
-  h2 { color: #d64578; border-bottom: 2px solid #f9c6d4; padding-bottom: 4px; }
-  ol li { margin-bottom: 8px; }
-  code { background: #fff; padding: 2px 6px; border-radius: 4px; }
+  :root {
+    color-scheme: light;
+    --pink: #fff0f5;
+    --blue: #bce7fd;
+    --berry: #5c374c;
+    --accent: #ff85a2;
+    --border: #f9c6d4;
+    --white: #fff;
+  }
+  body {
+    max-width: 900px;
+    margin: 28px auto;
+    padding: 0 18px;
+    color: var(--berry);
+    background: var(--pink);
+    font: 16px/1.6 "Segoe UI", Arial, sans-serif;
+  }
+  h1, section {
+    border: 2px solid var(--border);
+    border-radius: 16px;
+  }
+  h1 {
+    padding: 18px 22px;
+    background: var(--blue);
+  }
+  section {
+    margin: 18px 0;
+    padding: 16px 22px;
+    background: var(--white);
+  }
+  h2 {
+    margin-top: 0;
+    color: #d64578;
+  }
+  code {
+    padding: 2px 6px;
+    border-radius: 5px;
+    background: #fff0f5;
+    overflow-wrap: anywhere;
+  }
+  li { margin: 7px 0; }
+  .note {
+    padding: 10px 14px;
+    border-left: 4px solid var(--accent);
+    background: #fff0f5;
+  }
+  .screenshot {
+    display: block;
+    max-width: 100%;
+    height: auto;
+    border: 1px solid var(--border);
+  }
 </style>
 </head>
 <body>
-  <h1>🌸 Blossom Password Generator — Windows 11 + VS Code Guide</h1>
-  <h2>1. Setup in Git Bash</h2>
-  <ol>
-    <li>Install Git for Windows, then create <code>~/Desktop/Blossom-Password-Generator</code>.</li>
-    <li>Run <code>python -m venv venv</code> and <code>source venv/Scripts/activate</code>.</li>
-    <li>Install packages: <code>pip install -r requirements.txt</code>.</li>
-  </ol>
-  <h2>2. VS Code Modules</h2>
-  <ol>
-    <li>Create <code>.gitignore</code>, <code>requirements.txt</code>, <code>blossom_crypto.py</code>, <code>blossom_generator.py</code>, <code>blossom_password_checker.py</code>, and <code>blossom.py</code>.</li>
-    <li>Set VS Code default terminal to <strong>Git Bash</strong> and run <code>python blossom.py</code>.</li>
-  </ol>
-  <h2>3. Build &amp; Downloadable Release</h2>
-  <ol>
-    <li>Run <code>build_windows.bat</code> to create <code>dist/Blossom.exe</code>.</li>
-    <li>Check that no <code>.enc</code> vault files or secrets are included in the repository.</li>
-    <li>Attach <code>dist/Blossom.exe</code> to a GitHub Release so people can download it.</li>
-    <li>The release executable is unsigned; Windows SmartScreen may show a warning.</li>
-  </ol>
+  <h1>🌸 Blossom Password Generator &amp; Vault</h1>
+  <p>Blossom is a local desktop password generator and encrypted vault with a classic resizable Tk interface, soft pink-and-blue accents, and zoom controls. It does not need an online account.</p>
+
+  <section>
+    <h2>1. Project modules</h2>
+    <ul>
+      <li><code>blossom.py</code> starts the classic, resizable desktop app and connects its generator, checker, and vault screens, including a folder dropdown in entry forms.</li>
+      <li><code>blossom_generator.py</code> creates secure random passwords and estimates strength. The app allows 8–64 characters; the module supports up to 128. Eight is allowed for educational purposes only and is not recommended for real accounts.</li>
+      <li><code>blossom_password_checker.py</code> checks common passwords and predictable patterns locally, then provides a math-based estimate and explains the educational-only 8-character minimum.</li>
+      <li><code>blossom_crypto.py</code> encrypts and decrypts vault data and applies vault-file protections.</li>
+      <li><code>tests/</code> contains tests for vault handling, generation, and password checks.</li>
+      <li><code>screenshots/</code> contains example images for the GitHub README; the app does not load them.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>2. Run Blossom with Python</h2>
+    <p>Use Python 3.9.2 through 3.15. Open the project folder in PowerShell and run:</p>
+    <ol>
+      <li><code>python -m venv venv</code></li>
+      <li><code>.\venv\Scripts\python.exe -m pip install -r requirements.txt</code></li>
+      <li><code>.\venv\Scripts\python.exe .\blossom.py</code></li>
+    </ol>
+    <p>The dependency versions in <code>requirements.txt</code> are pinned. Run the tests with:</p>
+    <p><code>.\venv\Scripts\python.exe -m unittest discover -s tests -v</code></p>
+  </section>
+
+  <section>
+    <h2>3. Use the app</h2>
+    <ul>
+      <li>Generate a password from 8 to 64 characters and select which character groups to use. Eight characters is allowed for educational purposes only and is not recommended for real accounts; choose longer, unique passwords.</li>
+      <li>The app uses classic desktop menus and controls with soft Blossom pink and blue accents. Its window is resizable, and the generator scrolls when the window is short. Use the toolbar to create or open a vault, save the current password, or change zoom from 75% to 150%. Click the percentage to reset.</li>
+      <li>Copying a generated password starts a 30-second clipboard clear timer. Blossom leaves newer clipboard contents untouched.</li>
+      <li>Use <strong>Bits &amp; Strength</strong> to check a password locally or read how the estimate works. The checker does not save or send the entered password.</li>
+      <li>Create or open a vault to use the folder tree, search and browse the entry list, and view selected entry details. Entry forms use a dropdown of saved folders; use <strong>New Folder</strong> in the vault manager to create folders. Passwords remain masked in the list.</li>
+    </ul>
+  </section>
+
+  <section>
+    <h2>4. What the screenshots show</h2>
+    <p>The images below are examples of Blossom's current classic pink-and-blue interface. Any visible generated password is disposable and must not be reused.</p>
+    <h3>Password generator</h3>
+    <p>Generate passwords, view the strength estimate, open vault actions, and adjust password length and character groups.</p>
+    <img class="screenshot" src="screenshots/generator-overview.png" alt="Blossom password generator with strength, vault actions, and password options">
+    <h3>Password options</h3>
+    <p>The length slider starts at 8, and users can choose which character groups are included. Eight is allowed for educational purposes only and is not recommended for real accounts.</p>
+    <img class="screenshot" src="screenshots/generator-options.png" alt="Password length slider and character group options">
+    <h3>Bits and strength</h3>
+    <p>This screen explains entropy bits and provides a local password checker. Passwords entered into the checker are not saved or sent.</p>
+    <img class="screenshot" src="screenshots/password-checker.png" alt="Bits and Strength tab with the offline password checker and explanation">
+    <h3>Example password check</h3>
+    <p>The example word “blossom” is flagged as weak. The checker combines an estimate with common-password and pattern warnings; its result is guidance, not a guarantee. The screenshot's length advice predates the clearer wording now shown in Blossom: 8-character passwords are allowed for education only and are not recommended for real accounts.</p>
+    <img class="screenshot" src="screenshots/password-checker-result.png" alt="Password checker marks the example word blossom as weak">
+    <h3>Unlocking a vault</h3>
+    <p>Enter the vault's master password to unlock it. The example image has no password entered.</p>
+    <img class="screenshot" src="screenshots/vault-unlock.png" alt="Empty master password prompt for unlocking a vault">
+    <h3>Vault manager</h3>
+    <p>Browse folders and entries, search saved logins, and view selected entry details. Entry forms let users select saved folders from a dropdown; create a folder first with <strong>New Folder</strong>. Passwords stay masked in the list.</p>
+    <img class="screenshot" src="screenshots/vault-manager-empty.png" alt="Empty vault manager showing its folder tree and entry list">
+    <h3>Choosing a folder for an entry</h3>
+    <p>The <strong>Folder</strong> dropdown selects a folder already saved in the vault, such as <strong>General</strong> or <strong>facebook</strong>. Create new folders in the vault manager first with <strong>New Folder</strong>.</p>
+    <img class="screenshot" src="screenshots/folder-dropdown.png" alt="Add Entry form with the dropdown for choosing a saved vault folder">
+    <h3>Clipboard countdown</h3>
+    <p>After copying a generated password, Blossom counts down to clearing the clipboard after 30 seconds.</p>
+    <img class="screenshot" src="screenshots/clipboard-timer.png" alt="Clipboard-clearing countdown after copying a generated password">
+  </section>
+
+  <section>
+    <h2>5. Vault storage and safety</h2>
+    <ul>
+      <li>On Windows, the default vault is <code>%LOCALAPPDATA%\Blossom\blossom_vault.enc</code>. If the old default Desktop vault exists and the new one does not, Blossom moves it to this location.</li>
+      <li>Vault data is encrypted JSON using Fernet and a key derived with PBKDF2-HMAC-SHA256. It is not a KeePass <code>.kdbx</code> database.</li>
+      <li>Vault files are restricted to your account, Windows SYSTEM, and local Administrators on Windows; macOS/Linux files use owner-only permissions. Custom vault files are restricted individually.</li>
+      <li>Keep the master password and a secure backup safe. Blossom cannot recover a lost master password.</li>
+    </ul>
+    <p class="note">Blossom is a learning project and has not had an independent security audit. The password checker is an estimate, not proof that a password is safe.</p>
+  </section>
+
+  <section>
+    <h2>6. Build and scan</h2>
+    <ol>
+      <li>Run <code>build_windows.bat</code> to create <code>dist\Blossom.exe</code>. The Windows build includes DPI-awareness settings to help keep controls sharp on high-resolution displays.</li>
+      <li>The executable is unsigned, so Windows SmartScreen may show a warning.</li>
+      <li>To scan pinned dependencies, install <code>pip-audit</code> and run <code>python -m pip_audit -r requirements.txt</code>.</li>
+      <li>Before publishing, check that no real vault files, passwords, or other secrets are included in the repository.</li>
+    </ol>
+  </section>
 </body>
 </html>

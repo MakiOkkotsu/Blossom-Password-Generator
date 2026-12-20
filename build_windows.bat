@@ -14,7 +14,13 @@ if not exist "assets\blossom.ico" (
     exit /b 1
 )
 
-"venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name Blossom --icon "assets\blossom.ico" --add-data "assets\blossom.ico;assets" --collect-all customtkinter "blossom.py"
+if not exist "assets\blossom.manifest" (
+    echo Windows DPI-awareness manifest not found at assets\blossom.manifest.
+    pause
+    exit /b 1
+)
+
+"venv\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name Blossom --icon "assets\blossom.ico" --manifest "assets\blossom.manifest" --add-data "assets\blossom.ico;assets" "blossom.py"
 if errorlevel 1 (
     echo Application build failed.
     pause

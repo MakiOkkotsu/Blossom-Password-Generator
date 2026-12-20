@@ -1,11 +1,11 @@
-"""The main window for generating passwords and using the vault tools."""
+"""Blossom's resizable, zoomable classic desktop interface."""
 
 from pathlib import Path
 import sys
-from tkinter import TclError, filedialog, messagebox, simpledialog
+import tkinter as tk
+import tkinter.font as tkfont
+from tkinter import TclError, filedialog, messagebox, simpledialog, ttk
 from typing import Optional
-
-import customtkinter as ctk
 
 from blossom_crypto import (
     InvalidToken,
@@ -16,20 +16,19 @@ from blossom_crypto import (
     migrate_legacy_vault,
     normalize_vault,
     save_vault,
+    secure_user_data_directory,
+    secure_vault_file,
     vault_exists,
 )
-from blossom_generator import generate_password
+from blossom_generator import MIN_PASSWORD_LENGTH, generate_password
 from blossom_password_checker import assess_password
 
-# --- Kawaii Blossom Color Palette ---
-BG_PINK = "#FFF0F5"        # Lavender blush background
-CARD_WHITE = "#FFFFFF"     # Clean soft card surface
-ACCENT_PINK = "#FF85A2"    # Blossom pink primary buttons
-HOVER_PINK = "#FF5C8A"     # Deeper pink hover
-BABY_BLUE = "#BCE7FD"      # Pastel light blue accents
-HOVER_BLUE = "#8DD6FA"     # Stronger sky blue hover
-TEXT_BERRY = "#5C374C"     # High-contrast plum-berry text
-BORDER_PINK = "#F9C6D4"    # Soft pink outline
+BG_PINK = "#FFF0F5"
+CARD_WHITE = "#FFFFFF"
+ACCENT_PINK = "#FF85A2"
+BABY_BLUE = "#BCE7FD"
+TEXT_BERRY = "#5C374C"
+BORDER_PINK = "#F2C2D0"
 CLIPBOARD_CLEAR_SECONDS = 30
 
 
@@ -37,6 +36,37 @@ def _resource_path(relative_path: str) -> Path:
     """Find an asset beside the code or inside a bundled desktop app."""
     bundle_dir = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent))
     return bundle_dir / relative_path
+
+
+def _enable_windows_dpi_awareness():
+    """Keep Tk controls sharp instead of letting Windows bitmap-scale the window."""
+    if sys.platform != "win32":
+        return
+
+    import ctypes
+
+    try:
+        shcore = ctypes.WinDLL("shcore", use_last_error=True)
+        set_awareness = shcore.SetProcessDpiAwareness
+    except (AttributeError, OSError):
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        set_awareness = user32.SetProcessDPIAware
+        set_awareness.restype = ctypes.c_bool
+        if not set_awareness():
+            error = ctypes.get_last_error()
+            if error != 5:
+                raise ctypes.WinError(error)
+        return
+
+    set_awareness.argtypes = [ctypes.c_int]
+    set_awareness.restype = ctypes.c_long
+    result = set_awareness(2)
+    hresult = result & 0xFFFFFFFF
+    if hresult not in (0, 0x80070005):
+        raise OSError(
+            f"Could not enable Windows DPI awareness "
+            f"(HRESULT 0x{hresult:08X})."
+        )
 
 
 def _format_duration(seconds: float) -> str:
@@ -56,18 +86,92 @@ def _format_duration(seconds: float) -> str:
     return f"{years:,.1f} years"
 
 
-class BlossomApp(ctk.CTk):
+def _vault_entry_row_values(entry: dict) -> tuple[str, ...]:
+    """Return safe-to-display values for one vault table row."""
+    return (
+        entry["title"] or "Untitled Entry",
+        entry["username"],
+        "••••••••" if entry["password"] else "",
+        entry["website"],
+        entry["notes"].replace("\n", " "),
+    )
+
+
+def _vault_folder_choices(groups, current_group: str) -> tuple[str, ...]:
+    """Return unique saved folders plus the entry's current folder."""
+    choices = {}
+    for group in groups:
+        name = group.strip()
+        if name:
+            choices.setdefault(name.casefold(), name)
+
+    current = current_group.strip() or "General"
+    choices.setdefault("general", "General")
+    choices.setdefault(current.casefold(), current)
+    return tuple(sorted(choices.values(), key=str.casefold))
+
+
+class ScrollableFrame(ttk.Frame):
+    """A traditional canvas frame with a vertical scrollbar."""
+
+    def __init__(self, parent):
+        super().__init__(parent)
+        self.canvas = tk.Canvas(
+            self,
+            background=BG_PINK,
+            borderwidth=0,
+            highlightthickness=0,
+        )
+        self.scrollbar = ttk.Scrollbar(
+            self,
+            orient="vertical",
+            command=self.canvas.yview,
+        )
+        self.content = ttk.Frame(self.canvas)
+        self._content_window = self.canvas.create_window(
+            (0, 0), window=self.content, anchor="nw"
+        )
+        self.canvas.configure(yscrollcommand=self.scrollbar.set)
+        self.content.bind("<Configure>", self._update_scroll_region)
+        self.canvas.bind("<Configure>", self._resize_content)
+        self.canvas.bind("<Enter>", self._bind_mousewheel)
+        self.canvas.bind("<Leave>", self._unbind_mousewheel)
+        self.canvas.pack(side="left", fill="both", expand=True)
+        self.scrollbar.pack(side="right", fill="y")
+
+    def _update_scroll_region(self, event):
+        if event.widget is self.content:
+            self.canvas.configure(scrollregion=self.canvas.bbox("all"))
+
+    def _resize_content(self, event):
+        self.canvas.itemconfigure(self._content_window, width=event.width)
+
+    def _bind_mousewheel(self, event):
+        if event.widget is self.canvas:
+            self.canvas.bind_all("<MouseWheel>", self._scroll_mousewheel)
+
+    def _unbind_mousewheel(self, event):
+        if event.widget is self.canvas:
+            self.canvas.unbind_all("<MouseWheel>")
+
+    def _scroll_mousewheel(self, event):
+        self.canvas.yview_scroll(int(-event.delta / 120), "units")
+
+
+class BlossomApp(tk.Tk):
     """Build the app window and connect its buttons to the other modules."""
 
     def __init__(self):
         super().__init__()
-        ctk.set_appearance_mode("light")
-
         self.title("Blossom")
-        self.geometry("610x580")
+        self.geometry("760x600")
+        self.minsize(620, 480)
         self.resizable(True, True)
-        self.configure(fg_color=BG_PINK)
+        self.configure(bg=BG_PINK)
         self._zoom_factor = 1.0
+        self.style = ttk.Style(self)
+        self._zoom_fonts = []
+        self._configure_classic_theme()
         if sys.platform == "win32":
             self.iconbitmap(default=str(_resource_path("assets/blossom.ico")))
 
@@ -75,21 +179,165 @@ class BlossomApp(ctk.CTk):
         self._copied_password = None
         self._clipboard_seconds_left = 0
         self._prepare_vault_storage()
-        self.password_var = ctk.StringVar()
-        self.length_var = ctk.IntVar(value=20)
-        self.use_upper = ctk.BooleanVar(value=True)
-        self.use_lower = ctk.BooleanVar(value=True)
-        self.use_digits = ctk.BooleanVar(value=True)
-        self.use_symbols = ctk.BooleanVar(value=True)
+        self.password_var = tk.StringVar()
+        self.length_var = tk.IntVar(value=20)
+        self.use_upper = tk.BooleanVar(value=True)
+        self.use_lower = tk.BooleanVar(value=True)
+        self.use_digits = tk.BooleanVar(value=True)
+        self.use_symbols = tk.BooleanVar(value=True)
         self.protocol("WM_DELETE_WINDOW", self._on_close)
         self._build_ui()
         self.generate_password()
+
+    def _configure_classic_theme(self):
+        """Set up classic raised controls with Blossom's pastel highlights."""
+        self.style.theme_use("classic")
+        self.default_font = tkfont.nametofont("TkDefaultFont", root=self)
+        self._zoom_fonts.append(
+            (self.default_font, int(self.default_font.cget("size")))
+        )
+        self.title_font = tkfont.Font(
+            root=self, family="Segoe UI", size=14, weight="bold"
+        )
+        self.section_font = tkfont.Font(
+            root=self, family="Segoe UI", size=10, weight="bold"
+        )
+        self.password_font = tkfont.Font(
+            root=self, family="Consolas", size=14, weight="bold"
+        )
+        self._zoom_fonts.extend(
+            (
+                (self.title_font, 14),
+                (self.section_font, 10),
+                (self.password_font, 14),
+            )
+        )
+
+        self.style.configure(
+            ".",
+            background=BG_PINK,
+            foreground=TEXT_BERRY,
+            font=self.default_font,
+        )
+        self.style.configure("TFrame", background=BG_PINK)
+        self.style.configure("TLabel", background=BG_PINK, foreground=TEXT_BERRY)
+        self.style.configure("Toolbar.TFrame", background=BABY_BLUE)
+        self.style.configure(
+            "Toolbar.TLabel", background=BABY_BLUE, foreground=TEXT_BERRY
+        )
+        self.style.configure(
+            "TLabelFrame",
+            background=BG_PINK,
+            bordercolor=BORDER_PINK,
+            relief="groove",
+        )
+        self.style.configure(
+            "TLabelFrame.Label",
+            background=BG_PINK,
+            foreground=TEXT_BERRY,
+            font=self.section_font,
+        )
+        self.style.configure("TButton", padding=(6, 3))
+        self.style.configure(
+            "Password.TEntry",
+            fieldbackground="#FFF8FA",
+            foreground=TEXT_BERRY,
+            padding=4,
+        )
+        self.style.configure(
+            "Pink.TButton",
+            background=ACCENT_PINK,
+            foreground=TEXT_BERRY,
+            padding=(8, 4),
+        )
+        self.style.map(
+            "Pink.TButton",
+            background=[("pressed", "#E96F91"), ("active", "#F77998")],
+        )
+        self.style.configure(
+            "Blue.TButton",
+            background=BABY_BLUE,
+            foreground=TEXT_BERRY,
+            padding=(8, 4),
+        )
+        self.style.map(
+            "Blue.TButton",
+            background=[("pressed", "#91CDEB"), ("active", "#A9DCF4")],
+        )
+        self.style.configure("TCheckbutton", background=BG_PINK)
+        self.style.configure("TRadiobutton", background=BG_PINK)
+        self.style.configure("TNotebook", background=BG_PINK, borderwidth=1)
+        self.style.configure(
+            "TNotebook.Tab",
+            padding=(9, 4),
+            background=BABY_BLUE,
+            foreground=TEXT_BERRY,
+        )
+        self.style.map(
+            "TNotebook.Tab",
+            background=[("selected", ACCENT_PINK), ("active", "#FAD1DD")],
+        )
+        self.style.configure(
+            "Treeview",
+            background=CARD_WHITE,
+            fieldbackground=CARD_WHITE,
+            foreground=TEXT_BERRY,
+            rowheight=22,
+            borderwidth=1,
+        )
+        self.style.map(
+            "Treeview",
+            background=[("selected", BABY_BLUE)],
+            foreground=[("selected", TEXT_BERRY)],
+        )
+        self.style.configure(
+            "Treeview.Heading",
+            background=BABY_BLUE,
+            foreground=TEXT_BERRY,
+            relief="raised",
+        )
+        self.style.configure(
+            "Blossom.Horizontal.TProgressbar",
+            troughcolor=CARD_WHITE,
+            background=ACCENT_PINK,
+            bordercolor=BORDER_PINK,
+            lightcolor=ACCENT_PINK,
+            darkcolor=ACCENT_PINK,
+        )
+
+    def _make_menu(self):
+        menu_bar = tk.Menu(self)
+        file_menu = tk.Menu(menu_bar, tearoff=False)
+        file_menu.add_command(label="New Vault...", command=self.create_new_vault)
+        file_menu.add_command(label="Open Vault...", command=self.view_vault)
+        file_menu.add_command(
+            label="Save Current Password...", command=self.save_to_vault
+        )
+        file_menu.add_separator()
+        file_menu.add_command(label="Exit", command=self._on_close)
+        menu_bar.add_cascade(label="File", menu=file_menu)
+
+        tools_menu = tk.Menu(menu_bar, tearoff=False)
+        tools_menu.add_command(label="Generate Password", command=self.generate_password)
+        tools_menu.add_command(
+            label="Check a Password",
+            command=lambda: self.tabs.select(self.strength_tab),
+        )
+        menu_bar.add_cascade(label="Tools", menu=tools_menu)
+
+        view_menu = tk.Menu(menu_bar, tearoff=False)
+        view_menu.add_command(label="Zoom In", command=lambda: self._adjust_zoom(0.1))
+        view_menu.add_command(label="Zoom Out", command=lambda: self._adjust_zoom(-0.1))
+        view_menu.add_command(label="Reset Zoom", command=self._reset_zoom)
+        menu_bar.add_cascade(label="View", menu=view_menu)
+        self.configure(menu=menu_bar)
 
     def _prepare_vault_storage(self):
         """Create Blossom's data folder and migrate the old default vault."""
         try:
             moved_legacy_vault = migrate_legacy_vault()
-            VAULT_PATH.parent.mkdir(parents=True, exist_ok=True)
+            secure_user_data_directory()
+            secure_vault_file(VAULT_PATH)
         except OSError as err:
             messagebox.showerror(
                 "Vault Storage",
@@ -106,397 +354,338 @@ class BlossomApp(ctk.CTk):
             )
 
     def _build_ui(self):
-        """Create the password generator tab and the strength guide tab."""
-        zoom_bar = ctk.CTkFrame(self, fg_color="transparent")
-        zoom_bar.pack(fill="x", padx=12, pady=(8, 0))
-        ctk.CTkButton(
-            zoom_bar,
+        """Create the generator and password-checker tabs."""
+        toolbar = ttk.Frame(
+            self,
+            style="Toolbar.TFrame",
+            relief=tk.RAISED,
+            borderwidth=1,
+            padding=3,
+        )
+        toolbar.pack(fill="x", padx=4, pady=4)
+        for label, command, style in (
+            ("New Vault", self.create_new_vault, "Blue.TButton"),
+            ("Open Vault", self.view_vault, "Blue.TButton"),
+            ("Save Password", self.save_to_vault, "Pink.TButton"),
+        ):
+            ttk.Button(toolbar, text=label, command=command, style=style).pack(
+                side="left", padx=2
+            )
+
+        ttk.Label(
+            toolbar, text="Zoom", style="Toolbar.TLabel"
+        ).pack(side="right", padx=(6, 2))
+        ttk.Button(
+            toolbar,
             text="+",
-            width=32,
-            height=28,
+            width=3,
             command=lambda: self._adjust_zoom(0.1),
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-        ).pack(side="right", padx=(4, 0))
-        self.zoom_reset_button = ctk.CTkButton(
-            zoom_bar,
+            style="Blue.TButton",
+        ).pack(side="right", padx=2)
+        self.zoom_reset_button = ttk.Button(
+            toolbar,
             text="100%",
-            width=54,
-            height=28,
+            width=6,
             command=self._reset_zoom,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
+            style="Blue.TButton",
         )
-        self.zoom_reset_button.pack(side="right")
-        ctk.CTkButton(
-            zoom_bar,
+        self.zoom_reset_button.pack(side="right", padx=2)
+        ttk.Button(
+            toolbar,
             text="−",
-            width=32,
-            height=28,
+            width=3,
             command=lambda: self._adjust_zoom(-0.1),
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-        ).pack(side="right", padx=(0, 4))
-        ctk.CTkLabel(
-            zoom_bar,
-            text="Zoom",
-            font=("Segoe UI", 11),
-            text_color=TEXT_BERRY,
-        ).pack(side="right", padx=(0, 6))
+            style="Blue.TButton",
+        ).pack(side="right", padx=2)
 
-        self.tabs = ctk.CTkTabview(self, fg_color=BG_PINK)
-        self.tabs.pack(fill="both", expand=True, padx=12, pady=(4, 12))
-        generator_tab = self.tabs.add("Generator")
-        strength_tab = self.tabs.add("Bits & Strength")
-        generator_content = ctk.CTkScrollableFrame(generator_tab, fg_color="transparent")
-        generator_content.pack(fill="both", expand=True)
+        self.tabs = ttk.Notebook(self)
+        self.tabs.pack(fill="both", expand=True, padx=4, pady=(0, 4))
+        self.generator_tab = ttk.Frame(self.tabs, padding=8)
+        self.strength_tab = ttk.Frame(self.tabs, padding=8)
+        self.tabs.add(self.generator_tab, text="Generator")
+        self.tabs.add(self.strength_tab, text="Bits & Strength")
+        generator_scroll = ScrollableFrame(self.generator_tab)
+        generator_scroll.pack(fill="both", expand=True)
+        self._build_generator_tab(generator_scroll.content)
+        self._build_strength_tab(self.strength_tab)
 
-        # Header
-        header = ctk.CTkFrame(generator_content, fg_color=BABY_BLUE, corner_radius=20, border_width=2, border_color=BORDER_PINK)
-        header.pack(fill="x", padx=12, pady=(12, 8))
+        self.status_bar_label = ttk.Label(
+            self,
+            text="Ready",
+            relief=tk.SUNKEN,
+            anchor="w",
+            padding=(4, 2),
+        )
+        self.status_bar_label.pack(fill="x", side="bottom", padx=4, pady=(0, 4))
+        self._make_menu()
 
-        ctk.CTkLabel(
-            header,
-            text="🌸 Blossom Password Generator 🎀",
-            font=("Comic Sans MS", 21, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(pady=(12, 2))
+    def _build_generator_tab(self, parent):
+        """Create the classic generator workspace."""
+        banner = tk.Frame(
+            parent,
+            background=BABY_BLUE,
+            relief=tk.RAISED,
+            borderwidth=1,
+            padx=8,
+            pady=6,
+        )
+        banner.pack(fill="x", pady=(0, 8))
+        tk.Label(
+            banner,
+            text="🌸 Blossom Password Generator",
+            background=BABY_BLUE,
+            foreground=TEXT_BERRY,
+            font=self.title_font,
+        ).pack(anchor="w")
+        tk.Label(
+            banner,
+            text="Grow a strong password and keep it safe in your local vault.",
+            background=BABY_BLUE,
+            foreground=TEXT_BERRY,
+        ).pack(anchor="w", pady=(2, 0))
 
-        ctk.CTkLabel(
-            header,
-            text="Generate strong, random passwords and store them in an encrypted local vault.",
-            font=("Segoe UI", 11),
-            text_color=TEXT_BERRY,
-        ).pack(pady=(0, 12))
-
-        # Password Display Card
-        pw_card = ctk.CTkFrame(generator_content, fg_color=CARD_WHITE, corner_radius=18, border_width=2, border_color=BORDER_PINK)
-        pw_card.pack(fill="x", padx=20, pady=8)
-
-        self.pw_entry = ctk.CTkEntry(
-            pw_card,
+        password_frame = ttk.LabelFrame(
+            parent, text="Generated password", padding=8
+        )
+        password_frame.pack(fill="x", pady=4)
+        self.pw_entry = ttk.Entry(
+            password_frame,
             textvariable=self.password_var,
-            font=("Consolas", 15, "bold"),
-            text_color=TEXT_BERRY,
-            fg_color=BG_PINK,
-            border_color=BABY_BLUE,
-            border_width=2,
-            corner_radius=12,
-            height=46,
+            font=self.password_font,
             justify="center",
+            state="readonly",
+            style="Password.TEntry",
         )
-        self.pw_entry.pack(fill="x", padx=16, pady=(16, 8))
-
-        self.strength_label = ctk.CTkLabel(pw_card, text="", font=("Segoe UI", 12, "bold"), text_color=TEXT_BERRY)
-        self.strength_label.pack(pady=(0, 4))
-
-        self.crack_estimate_label = ctk.CTkLabel(
-            pw_card,
+        self.pw_entry.pack(fill="x", pady=(0, 5))
+        self.strength_label = ttk.Label(
+            password_frame, text="", font=self.section_font
+        )
+        self.strength_label.pack(anchor="w")
+        self.crack_estimate_label = ttk.Label(
+            password_frame,
             text="",
-            font=("Segoe UI", 10),
-            text_color=TEXT_BERRY,
-            justify="center",
-            wraplength=340,
+            justify="left",
+            anchor="w",
+            wraplength=760,
         )
-        self.crack_estimate_label.pack(fill="x", padx=12, pady=(0, 6))
-
-        self.strength_bar = ctk.CTkProgressBar(
-            pw_card, height=10, corner_radius=8, fg_color="#FCE4EC", progress_color=ACCENT_PINK
+        self.crack_estimate_label.pack(fill="x", pady=(4, 5))
+        self.generator_tab.bind("<Configure>", self._on_generator_tab_resize)
+        self.strength_bar = ttk.Progressbar(
+            password_frame,
+            maximum=100,
+            style="Blossom.Horizontal.TProgressbar",
         )
-        self.strength_bar.pack(fill="x", padx=24, pady=(0, 14))
-
-        btn_row = ctk.CTkFrame(pw_card, fg_color="transparent")
-        btn_row.pack(fill="x", padx=16, pady=(0, 14))
-
-        ctk.CTkButton(
-            btn_row,
-            text="✨ Generate",
+        self.strength_bar.pack(fill="x", pady=(0, 6))
+        buttons = ttk.Frame(password_frame)
+        buttons.pack(fill="x")
+        ttk.Button(
+            buttons,
+            text="🌸 Generate",
             command=self.generate_password,
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color="white",
-            corner_radius=14,
-            font=("Segoe UI", 13, "bold"),
-            height=38,
-        ).pack(side="left", expand=True, fill="x", padx=(0, 6))
-
-        ctk.CTkButton(
-            btn_row,
-            text="📋 Copy",
+            style="Pink.TButton",
+        ).pack(side="left", padx=(0, 4))
+        ttk.Button(
+            buttons,
+            text="Copy",
             command=self.copy_password,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-            corner_radius=14,
-            font=("Segoe UI", 13, "bold"),
-            height=38,
-        ).pack(side="left", expand=True, fill="x", padx=(6, 0))
+            style="Blue.TButton",
+        ).pack(side="left")
+        self.clipboard_status_label = ttk.Label(password_frame, text="")
+        self.clipboard_status_label.pack(fill="x", pady=(4, 0))
 
-        self.clipboard_status_label = ctk.CTkLabel(
-            pw_card,
-            text="",
-            font=("Segoe UI", 10),
-            text_color=TEXT_BERRY,
+        options_frame = ttk.LabelFrame(parent, text="Password options", padding=8)
+        options_frame.pack(fill="x", pady=4)
+        self.len_label = ttk.Label(
+            options_frame, text="Password Length: 20", font=self.section_font
         )
-        self.clipboard_status_label.pack(fill="x", padx=12, pady=(0, 10))
-
-        # Customization Card
-        opt_card = ctk.CTkFrame(generator_content, fg_color=CARD_WHITE, corner_radius=18, border_width=2, border_color=BORDER_PINK)
-        opt_card.pack(fill="x", padx=20, pady=8)
-
-        self.len_label = ctk.CTkLabel(
-            opt_card, text="Password Length: 20", font=("Segoe UI", 13, "bold"), text_color=TEXT_BERRY
-        )
-        self.len_label.pack(pady=(12, 4))
-
-        self.length_slider = ctk.CTkSlider(
-            opt_card,
-            from_=12,
+        self.len_label.pack(anchor="w")
+        self.length_slider = ttk.Scale(
+            options_frame,
+            from_=MIN_PASSWORD_LENGTH,
             to=64,
-            number_of_steps=52,
             variable=self.length_var,
             command=self._on_length_change,
-            button_color=ACCENT_PINK,
-            button_hover_color=HOVER_PINK,
-            progress_color=BABY_BLUE,
-            fg_color="#FCE4EC",
         )
-        self.length_slider.pack(fill="x", padx=24, pady=(0, 12))
-
-        # These checkboxes choose which character groups can appear.
-        self.checks_frame = ctk.CTkFrame(opt_card, fg_color="transparent")
-        self.checks_frame.pack(padx=20, pady=(0, 14))
-
-        options = [
-            ("Uppercase (A-Z)", self.use_upper, 0, 0),
-            ("Lowercase (a-z)", self.use_lower, 0, 1),
-            ("Numbers (0-9)", self.use_digits, 1, 0),
-            ("Symbols (!@#$)", self.use_symbols, 1, 1),
-        ]
-        for label, var, row, col in options:
-            ctk.CTkCheckBox(
+        self.length_slider.pack(fill="x", pady=(4, 8))
+        self.minimum_length_note = ttk.Label(
+            options_frame,
+            text=(
+                "8-character passwords are allowed for educational use only; "
+                "they are not recommended for real accounts."
+            ),
+        )
+        self.minimum_length_note.pack(anchor="w", fill="x", pady=(0, 6))
+        self.checks_frame = ttk.Frame(options_frame)
+        self.checks_frame.pack(anchor="w")
+        options = (
+            ("Uppercase (A-Z)", self.use_upper),
+            ("Lowercase (a-z)", self.use_lower),
+            ("Numbers (0-9)", self.use_digits),
+            ("Symbols (!@#$)", self.use_symbols),
+        )
+        for index, (label, variable) in enumerate(options):
+            ttk.Checkbutton(
                 self.checks_frame,
                 text=label,
-                variable=var,
+                variable=variable,
                 command=self.generate_password,
-                fg_color=ACCENT_PINK,
-                hover_color=HOVER_PINK,
-                border_color=BABY_BLUE,
-                text_color=TEXT_BERRY,
-                font=("Segoe UI", 12),
-            ).grid(row=row, column=col, sticky="w", padx=14, pady=5)
+            ).grid(row=index // 2, column=index % 2, sticky="w", padx=(0, 18), pady=2)
 
-        # Encrypted Vault Actions Card
-        vault_card = ctk.CTkFrame(generator_content, fg_color=CARD_WHITE, corner_radius=18, border_width=2, border_color=BORDER_PINK)
-        vault_card.pack(fill="x", padx=12, pady=8)
-
-        ctk.CTkLabel(
-            vault_card,
-            text="🔐 Encrypted Local Vault",
-            font=("Segoe UI", 13, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(pady=(12, 8))
-
-        ctk.CTkButton(
-            vault_card,
-            text="🗄 Create New Vault Database",
+        vault_frame = ttk.LabelFrame(parent, text="Encrypted local vault", padding=8)
+        vault_frame.pack(fill="x", pady=4)
+        ttk.Button(
+            vault_frame,
+            text="Create New Vault",
             command=self.create_new_vault,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-            corner_radius=14,
-            font=("Segoe UI", 13, "bold"),
-            height=38,
-        ).pack(fill="x", padx=20, pady=4)
-
-        ctk.CTkButton(
-            vault_card,
-            text="💾 Save Current Password to Vault",
+            style="Blue.TButton",
+        ).pack(side="left", padx=(0, 4))
+        ttk.Button(
+            vault_frame,
+            text="Save Current Password",
             command=self.save_to_vault,
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color="white",
-            corner_radius=14,
-            font=("Segoe UI", 13, "bold"),
-            height=38,
-        ).pack(fill="x", padx=20, pady=4)
-
-        ctk.CTkButton(
-            vault_card,
-            text="🎀 Open & Manage Vault",
+            style="Pink.TButton",
+        ).pack(side="left", padx=4)
+        ttk.Button(
+            vault_frame,
+            text="Open Vault",
             command=self.view_vault,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-            corner_radius=14,
-            font=("Segoe UI", 13, "bold"),
-            height=38,
-        ).pack(fill="x", padx=20, pady=4)
-
-        self._build_strength_tab(strength_tab)
+            style="Blue.TButton",
+        ).pack(side="left", padx=4)
 
     def _build_strength_tab(self, parent):
-        """Show a beginner-friendly explanation of password strength."""
-        content = ctk.CTkScrollableFrame(parent, fg_color=CARD_WHITE, corner_radius=18)
-        content.pack(fill="both", expand=True, padx=8, pady=8)
-
-        ctk.CTkLabel(
-            content,
-            text="🌸 Password strength, in bits",
-            font=("Segoe UI", 19, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(anchor="w", padx=16, pady=(16, 8))
-
-        checker = ctk.CTkFrame(
-            content,
-            fg_color=BG_PINK,
-            corner_radius=14,
-            border_width=1,
-            border_color=BORDER_PINK,
+        """Show a local password check and a scrollable strength guide."""
+        heading = ttk.Label(
+            parent,
+            text="Password strength, in bits",
+            font=self.title_font,
         )
-        checker.pack(fill="x", padx=12, pady=(4, 14))
-        ctk.CTkLabel(
-            checker,
-            text="Check your own password (offline)",
-            font=("Segoe UI", 13, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(anchor="w", padx=12, pady=(10, 4))
-        self.password_check_var = ctk.StringVar(master=self)
-        self.password_check_entry = ctk.CTkEntry(
+        heading.pack(anchor="w", pady=(0, 8))
+
+        checker = ttk.LabelFrame(
+            parent, text="Check a password offline", padding=8
+        )
+        checker.pack(fill="x", pady=(0, 8))
+        self.password_check_var = tk.StringVar(master=self)
+        self.password_check_entry = ttk.Entry(
             checker,
             textvariable=self.password_check_var,
             show="*",
-            placeholder_text="Enter a password to check",
-            fg_color=CARD_WHITE,
-            text_color=TEXT_BERRY,
-            border_color=BORDER_PINK,
         )
-        self.password_check_entry.pack(fill="x", padx=12, pady=(0, 6))
-        self.password_check_show_var = ctk.BooleanVar(master=self, value=False)
-        controls = ctk.CTkFrame(checker, fg_color="transparent")
-        controls.pack(fill="x", padx=12, pady=(0, 6))
-        ctk.CTkCheckBox(
+        self.password_check_entry.pack(fill="x", pady=(0, 5))
+        controls = ttk.Frame(checker)
+        controls.pack(fill="x")
+        self.password_check_show_var = tk.BooleanVar(master=self, value=False)
+        ttk.Checkbutton(
             controls,
             text="Show password",
             variable=self.password_check_show_var,
             command=lambda: self.password_check_entry.configure(
                 show="" if self.password_check_show_var.get() else "*"
             ),
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color=TEXT_BERRY,
         ).pack(side="left")
-        ctk.CTkButton(
-            controls,
-            text="Check",
-            command=self.check_entered_password,
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color="white",
-            width=78,
-            height=30,
-        ).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(
-            controls,
-            text="Clear",
-            command=self.clear_password_check,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-            width=70,
-            height=30,
+        ttk.Button(
+            controls, text="Check", command=self.check_entered_password
+        ).pack(side="right", padx=(4, 0))
+        ttk.Button(
+            controls, text="Clear", command=self.clear_password_check
         ).pack(side="right")
-        self.password_assessment_label = ctk.CTkLabel(
+        self.password_assessment_label = ttk.Label(
             checker,
             text="Checked only on this device; not saved or sent. Clear it when finished.",
-            font=("Segoe UI", 11),
-            text_color=TEXT_BERRY,
             justify="left",
             anchor="w",
-            wraplength=340,
+            wraplength=760,
         )
-        self.password_assessment_label.pack(fill="x", padx=12, pady=(0, 10))
+        self.password_assessment_label.pack(fill="x", pady=(6, 0))
 
         explanation = (
-            "What is a bit?\n"
-            "A bit is one binary choice: 0 or 1. Each additional bit doubles the number "
-            "of possible passwords an attacker may need to try.\n\n"
+            "A bit is one binary choice: 0 or 1. Each additional bit doubles "
+            "the number of possible passwords an attacker may need to try.\n\n"
             "How Blossom estimates strength\n"
-            "The generator counts the characters available in your selected groups "
-            "(uppercase, lowercase, numbers, and symbols). If that gives a pool of N "
-            "characters and your password has L characters, its estimated search space "
-            "is N^L. In bits, that is:\n\n"
-            "    bits = L * log2(N)\n\n"
-            "For example, with 82 available characters, a 20-character password has "
-            "about 126.8 bits of estimated strength. That represents roughly 2^126.8 "
-            "possible strings if each character is chosen randomly from that pool.\n\n"
-            "This is an approximation: Blossom also guarantees at least one character "
-            "from each selected group, so the exact set and distribution of possible "
-            "outputs differ slightly from N^L.\n\n"
+            "The generator counts the characters available in your selected "
+            "groups. If that pool has N characters and the password has L "
+            "characters, the estimated search space is N^L, or "
+            "L * log2(N) bits. This assumes uniformly random choices. Blossom "
+            "also guarantees at least one character from each selected group, "
+            "so the exact output distribution differs slightly.\n\n"
             "How to read the time estimate\n"
-            "The Generator tab gives two examples of how long guessing could take: "
-            "one guess every tenth of a second, and an extremely fast one trillion "
-            "guesses every second. It assumes the password was made randomly and "
-            "guesses are tried one by one. Real results vary: websites limit login "
-            "attempts, while offline guessing speed depends on the system protecting "
-            "the password. If the estimate says “longer than the age of the "
-            "universe,” it means the number is too large to show as a useful everyday "
-            "time—not that cracking is literally impossible.\n\n"
-            "Why more bits make guessing harder\n"
-            "An attacker guessing randomly would need about half of the possible "
-            "passwords on average to find yours. Adding 1 bit doubles that average "
-            "work; adding 10 bits multiplies it by about 1,024. So, at the same "
-            "guessing speed, a larger search space takes exponentially longer to "
-            "search exhaustively.\n\n"
-            "Blossom's displayed guide\n"
+            "The Generator tab gives examples at 10 guesses per second and "
+            "one trillion guesses per second. These are rough examples only. "
+            "Websites limit login attempts, while offline guessing speed "
+            "depends on the system protecting the password.\n\n"
+            "Blossom's guide\n"
             "• Under 60 bits: Bud\n"
             "• 60 to under 80 bits: Floret\n"
             "• 80 to under 100 bits: Fluffy Blossom\n"
-            "• 100 bits or more: Full Bloom!🌸\n\n"
+            "• 100 bits or more: Full Bloom!\n\n"
             "Important limits\n"
-            "This is an estimate based on random generation and the selected "
-            "character pool, not a promise of crack time. Real attackers may use "
+            "This estimate is not a promise of crack time. Attackers may use "
             "common-password lists, leaked passwords, or personal information. "
-            "AI can help rank guesses for human-created passwords, but it does not "
-            "magically reveal a randomly generated password; there is no single "
-            "universal AI cracking speed. "
-            "Long, randomly generated, unique passwords help most against guessing; "
-            "never reuse passwords. Entropy cannot protect a password stolen by "
-            "phishing, malware, or someone looking over your shoulder."
+            "Long, randomly generated, unique passwords help most against "
+            "guessing. Entropy cannot protect a password stolen by phishing, "
+            "malware, or someone looking over your shoulder."
         )
-        self.strength_explanation_label = ctk.CTkLabel(
-            content,
-            text=explanation,
-            font=("Segoe UI", 13),
-            text_color=TEXT_BERRY,
-            justify="left",
-            anchor="w",
-            wraplength=340,
+        guide_frame = ttk.LabelFrame(
+            parent, text="How the estimate works", padding=5
         )
-        self.strength_explanation_label.pack(fill="x", padx=16, pady=(0, 18))
-        content.bind("<Configure>", self._on_strength_tab_resize)
+        guide_frame.pack(fill="both", expand=True)
+        self.strength_explanation_text = tk.Text(
+            guide_frame,
+            height=14,
+            wrap="word",
+            background=CARD_WHITE,
+            foreground=TEXT_BERRY,
+            font=self.default_font,
+            relief=tk.SUNKEN,
+            borderwidth=1,
+            padx=6,
+            pady=5,
+        )
+        scrollbar = ttk.Scrollbar(
+            guide_frame,
+            orient="vertical",
+            command=self.strength_explanation_text.yview,
+        )
+        self.strength_explanation_text.configure(yscrollcommand=scrollbar.set)
+        self.strength_explanation_text.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+        self.strength_explanation_text.insert("1.0", explanation)
+        self.strength_explanation_text.configure(state="disabled")
+        parent.bind("<Configure>", self._on_strength_tab_resize)
 
     def _adjust_zoom(self, step: float):
-        """Adjust the app-wide widget scale between 75% and 150%."""
+        """Adjust text and row sizing between 75% and 150%."""
         self._zoom_factor = min(1.5, max(0.75, round(self._zoom_factor + step, 2)))
-        ctk.set_widget_scaling(self._zoom_factor)
-        self.zoom_reset_button.configure(text=f"{round(self._zoom_factor * 100)}%")
+        self._apply_zoom()
 
     def _reset_zoom(self):
-        """Restore the app's default widget scale."""
+        """Restore the default text and row sizing."""
         self._zoom_factor = 1.0
-        ctk.set_widget_scaling(self._zoom_factor)
-        self.zoom_reset_button.configure(text="100%")
+        self._apply_zoom()
+
+    def _apply_zoom(self):
+        for font, base_size in self._zoom_fonts:
+            sign = -1 if base_size < 0 else 1
+            size = max(6, round(abs(base_size) * self._zoom_factor)) * sign
+            font.configure(size=size)
+        self.style.configure(
+            "Treeview", rowheight=max(16, round(22 * self._zoom_factor))
+        )
+        self.zoom_reset_button.configure(
+            text=f"{round(self._zoom_factor * 100)}%"
+        )
 
     def _on_strength_tab_resize(self, event):
-        """Adjust guide text wrapping to fit the user's window width."""
-        widget_scale = ctk.ScalingTracker.get_widget_scaling(self)
-        wraplength = max(180, int((event.width - 112) / widget_scale))
-        self.strength_explanation_label.configure(wraplength=wraplength)
-        self.password_assessment_label.configure(wraplength=wraplength - 24)
+        """Keep checker feedback wrapped to the available tab width."""
+        self.password_assessment_label.configure(
+            wraplength=max(220, event.width - 40)
+        )
+
+    def _on_generator_tab_resize(self, event):
+        """Wrap generator guidance to the current tab width."""
+        wraplength = max(200, event.width - 40)
+        self.crack_estimate_label.configure(wraplength=wraplength)
+        self.minimum_length_note.configure(wraplength=wraplength)
 
     def check_entered_password(self):
         """Assess the text in the local password checker without saving it."""
@@ -517,7 +706,7 @@ class BlossomApp(ctk.CTk):
             )
         self.password_assessment_label.configure(
             text=result,
-            text_color=color,
+            foreground=color,
         )
 
     def clear_password_check(self):
@@ -527,12 +716,14 @@ class BlossomApp(ctk.CTk):
         self.password_check_entry.configure(show="*")
         self.password_assessment_label.configure(
             text="Password cleared. Checks run locally and are not saved or sent.",
-            text_color=TEXT_BERRY,
+            foreground=TEXT_BERRY,
         )
 
     def _on_length_change(self, val):
         """Update the length label and make a password with the new length."""
-        self.len_label.configure(text=f"Password Length: {int(val)}")
+        length = max(MIN_PASSWORD_LENGTH, min(64, round(float(val))))
+        self.length_var.set(length)
+        self.len_label.configure(text=f"Password Length: {length}")
         self.generate_password()
 
     def generate_password(self):
@@ -570,8 +761,13 @@ class BlossomApp(ctk.CTk):
                 "randomly generated passwords are much harder to predict."
             )
         )
-        self.strength_bar.set(progress)
-        self.strength_bar.configure(progress_color=color)
+        self.strength_bar.configure(value=progress * 100)
+        self.style.configure(
+            "Blossom.Horizontal.TProgressbar",
+            background=color,
+            lightcolor=color,
+            darkcolor=color,
+        )
 
     def copy_password(self):
         """Copy the current password to the system clipboard."""
@@ -739,96 +935,146 @@ class BlossomApp(ctk.CTk):
         return master, vault
 
     def _show_vault_manager(self, vault_path, master, vault, initial_password=""):
-        """Show searchable vault entries with add, edit, and delete actions."""
-        win = ctk.CTkToplevel(self)
-        win.title("🌸 Blossom Password Vault")
-        win.geometry("800x560")
-        win.configure(fg_color=BG_PINK)
+        """Display entries in a classic folder tree and password list."""
+        win = tk.Toplevel(self)
+        win.title("Blossom Vault")
+        win.geometry("900x580")
+        win.minsize(680, 440)
+        win.resizable(True, True)
         win.transient(self)
         win.grab_set()
 
-        heading = ctk.CTkFrame(win, fg_color="transparent")
-        heading.pack(fill="x", padx=16, pady=(16, 8))
-        ctk.CTkLabel(
-            heading,
-            text="🌸 Your Passwords",
-            font=("Segoe UI", 18, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(side="left")
-        ctk.CTkButton(
-            heading,
-            text="📁 Create Folder",
+        toolbar = ttk.Frame(
+            win,
+            style="Toolbar.TFrame",
+            relief=tk.RAISED,
+            borderwidth=1,
+            padding=4,
+        )
+        toolbar.pack(fill="x", padx=4, pady=4)
+        ttk.Button(
+            toolbar,
+            text="New Folder",
             command=lambda: create_folder(),
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-            corner_radius=12,
-            width=125,
-        ).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(
-            heading,
-            text="＋ Add Entry",
+            style="Blue.TButton",
+        ).pack(side="left", padx=2)
+        ttk.Button(
+            toolbar,
+            text="Add Entry",
             command=lambda: add_entry(),
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color="white",
-            corner_radius=12,
-            width=120,
-        ).pack(side="right")
-        delete_folder_button = ctk.CTkButton(
-            heading,
-            text="🗑 Delete Folder",
+            style="Pink.TButton",
+        ).pack(side="left", padx=2)
+        delete_folder_button = ttk.Button(
+            toolbar,
+            text="Delete Folder",
             command=lambda: delete_folder(),
-            fg_color="#FFE0EC",
-            hover_color=BORDER_PINK,
-            text_color=TEXT_BERRY,
-            corner_radius=12,
-            width=125,
             state="disabled",
+            style="Blue.TButton",
         )
-        delete_folder_button.pack(side="right", padx=(6, 0))
+        delete_folder_button.pack(side="left", padx=2)
+        edit_entry_button = ttk.Button(
+            toolbar,
+            text="Edit Entry",
+            command=lambda: edit_selected_entry(),
+            state="disabled",
+            style="Blue.TButton",
+        )
+        edit_entry_button.pack(side="left", padx=2)
+        delete_entry_button = ttk.Button(
+            toolbar,
+            text="Delete Entry",
+            command=lambda: delete_selected_entry(),
+            state="disabled",
+            style="Pink.TButton",
+        )
+        delete_entry_button.pack(side="left", padx=2)
 
-        body = ctk.CTkFrame(win, fg_color="transparent")
-        body.pack(fill="both", expand=True, padx=12, pady=(0, 12))
+        body = ttk.Frame(win, padding=4)
+        body.pack(fill="both", expand=True)
+        body.columnconfigure(1, weight=1)
+        body.rowconfigure(0, weight=1)
 
-        folder_panel = ctk.CTkFrame(body, fg_color=CARD_WHITE, corner_radius=14, width=170)
-        folder_panel.pack(side="left", fill="y", padx=(0, 10))
-        folder_panel.pack_propagate(False)
-        ctk.CTkLabel(
+        folder_panel = ttk.LabelFrame(body, text="Folders", padding=4)
+        folder_panel.grid(row=0, column=0, sticky="ns", padx=(0, 5))
+        folder_panel.rowconfigure(0, weight=1)
+        folder_tree = ttk.Treeview(
             folder_panel,
-            text="Folders",
-            font=("Segoe UI", 13, "bold"),
-            text_color=TEXT_BERRY,
-        ).pack(fill="x", padx=12, pady=(12, 6))
-        folder_list = ctk.CTkScrollableFrame(folder_panel, fg_color="transparent")
-        folder_list.pack(fill="both", expand=True, padx=6, pady=(0, 8))
-
-        entries_panel = ctk.CTkFrame(body, fg_color="transparent")
-        entries_panel.pack(side="left", fill="both", expand=True)
-        search_var = ctk.StringVar(master=win)
-        ctk.CTkEntry(
-            entries_panel,
-            textvariable=search_var,
-            placeholder_text="Search title, username, website, folder, or notes",
-            fg_color=CARD_WHITE,
-            text_color=TEXT_BERRY,
-            border_color=BORDER_PINK,
-            height=36,
-        ).pack(fill="x", padx=16, pady=(0, 8))
-
-        count_label = ctk.CTkLabel(
-            entries_panel,
-            text="",
-            font=("Segoe UI", 11),
-            text_color=TEXT_BERRY,
-            anchor="w",
+            show="tree",
+            selectmode="browse",
+            height=16,
         )
-        count_label.pack(fill="x", padx=18, pady=(0, 4))
+        folder_tree.grid(row=0, column=0, sticky="nsew")
+        folder_scrollbar = ttk.Scrollbar(
+            folder_panel,
+            orient="vertical",
+            command=folder_tree.yview,
+        )
+        folder_scrollbar.grid(row=0, column=1, sticky="ns")
+        folder_tree.configure(yscrollcommand=folder_scrollbar.set)
 
-        entries_frame = ctk.CTkScrollableFrame(entries_panel, fg_color="transparent")
-        entries_frame.pack(fill="both", expand=True, padx=8, pady=(0, 12))
+        entries_panel = ttk.Frame(body)
+        entries_panel.grid(row=0, column=1, sticky="nsew")
+        entries_panel.columnconfigure(0, weight=1)
+        entries_panel.rowconfigure(2, weight=1)
+
+        search_row = ttk.Frame(entries_panel)
+        search_row.grid(row=0, column=0, sticky="ew", pady=(0, 4))
+        ttk.Label(search_row, text="Search:").pack(side="left", padx=(0, 4))
+        search_var = tk.StringVar(master=win)
+        search_entry = ttk.Entry(search_row, textvariable=search_var)
+        search_entry.pack(side="left", fill="x", expand=True)
+
+        count_label = ttk.Label(entries_panel, text="")
+        count_label.grid(row=1, column=0, sticky="w", pady=(0, 3))
+
+        columns = ("title", "username", "password", "website", "notes")
+        entry_tree = ttk.Treeview(
+            entries_panel,
+            columns=columns,
+            show="headings",
+            selectmode="browse",
+        )
+        for column, heading, width in (
+            ("title", "Title", 190),
+            ("username", "Username", 150),
+            ("password", "Password", 120),
+            ("website", "Website", 190),
+            ("notes", "Notes", 240),
+        ):
+            entry_tree.heading(column, text=heading)
+            entry_tree.column(column, width=width, minwidth=70, anchor="w")
+        entry_tree.grid(row=2, column=0, sticky="nsew")
+        entry_scrollbar = ttk.Scrollbar(
+            entries_panel,
+            orient="vertical",
+            command=entry_tree.yview,
+        )
+        entry_scrollbar.grid(row=2, column=1, sticky="ns")
+        entry_tree.configure(yscrollcommand=entry_scrollbar.set)
+        horizontal_scrollbar = ttk.Scrollbar(
+            entries_panel,
+            orient="horizontal",
+            command=entry_tree.xview,
+        )
+        horizontal_scrollbar.grid(row=3, column=0, sticky="ew")
+        entry_tree.configure(xscrollcommand=horizontal_scrollbar.set)
+
+        details_frame = ttk.LabelFrame(
+            entries_panel, text="Entry Details", padding=6
+        )
+        details_frame.grid(row=4, column=0, columnspan=2, sticky="ew", pady=(5, 0))
+        selected_entry_label = ttk.Label(
+            details_frame,
+            text="Select an entry to view its saved details.",
+            anchor="w",
+            justify="left",
+            wraplength=760,
+        )
+        selected_entry_label.pack(fill="x")
 
         selected_folder: dict[str, Optional[str]] = {"name": None}
+        selected_entry: dict[str, object] = {"id": None, "data": None}
+        folder_ids = {}
 
         def persist_vault(entries, groups):
             updated_vault = {
@@ -839,11 +1085,13 @@ class BlossomApp(ctk.CTk):
             try:
                 save_vault(master, updated_vault, vault_path)
             except OSError as err:
-                messagebox.showerror("Blossom", f"Could not save the vault:\n{err}", parent=win)
+                messagebox.showerror(
+                    "Blossom", f"Could not save the vault:\n{err}", parent=win
+                )
                 return False
 
             vault.update(updated_vault)
-            refresh_folder_buttons()
+            refresh_folder_tree()
             refresh_entries()
             return True
 
@@ -857,8 +1105,12 @@ class BlossomApp(ctk.CTk):
                 entries.append(updated_entry)
 
             groups = list(vault["groups"])
-            if not any(group.casefold() == updated_entry["group"].casefold() for group in groups):
+            if not any(
+                group.casefold() == updated_entry["group"].casefold()
+                for group in groups
+            ):
                 groups.append(updated_entry["group"])
+            selected_entry["id"] = updated_entry["id"]
             return persist_vault(entries, groups)
 
         def delete_entry(entry):
@@ -873,28 +1125,35 @@ class BlossomApp(ctk.CTk):
             persist_vault(entries, list(vault["groups"]))
 
         def edit_entry(entry):
-            self._open_entry_editor(win, entry, persist_entry, "Edit Entry")
+            self._open_entry_editor(
+                win, entry, persist_entry, "Edit Entry", vault["groups"]
+            )
 
         def add_entry(password=""):
-            group = selected_folder["name"]
-            if group is None:
-                group = "General"
+            group = selected_folder["name"] or "General"
             entry = create_vault_entry(password=password, group=group)
-            self._open_entry_editor(win, entry, persist_entry, "Add Entry")
+            self._open_entry_editor(
+                win, entry, persist_entry, "Add Entry", vault["groups"]
+            )
 
         def create_folder():
-            folder_name = simpledialog.askstring("Create Folder", "Folder name:", parent=win)
+            folder_name = simpledialog.askstring(
+                "Create Folder", "Folder name:", parent=win
+            )
             if not folder_name or not folder_name.strip():
                 return
 
             folder_name = folder_name.strip()
             existing = next(
-                (group for group in vault["groups"] if group.casefold() == folder_name.casefold()),
+                (
+                    group for group in vault["groups"]
+                    if group.casefold() == folder_name.casefold()
+                ),
                 None,
             )
             if existing is not None:
                 selected_folder["name"] = existing
-                refresh_folder_buttons()
+                refresh_folder_tree()
                 refresh_entries()
                 return
 
@@ -902,7 +1161,7 @@ class BlossomApp(ctk.CTk):
             groups.append(folder_name)
             if persist_vault([dict(item) for item in vault["entries"]], groups):
                 selected_folder["name"] = folder_name
-                refresh_folder_buttons()
+                refresh_folder_tree()
                 refresh_entries()
 
         def delete_folder():
@@ -935,40 +1194,96 @@ class BlossomApp(ctk.CTk):
             selected_folder["name"] = None
             persist_vault([dict(item) for item in vault["entries"]], groups)
 
-        def select_folder(folder_name):
+        def select_entry(entry):
+            selected_entry["id"] = entry["id"]
+            selected_entry["data"] = entry
+            details = (
+                f"Title: {entry['title'] or 'Untitled Entry'}\n"
+                f"Username: {entry['username'] or '—'}    "
+                f"Website: {entry['website'] or '—'}    "
+                f"Folder: {entry['group'] or 'General'}\n"
+                f"Notes: {entry['notes'] or '—'}"
+            )
+            selected_entry_label.configure(text=details)
+            edit_entry_button.configure(state="normal")
+            delete_entry_button.configure(state="normal")
+
+        def edit_selected_entry():
+            entry = selected_entry.get("data")
+            if entry is not None:
+                edit_entry(entry)
+
+        def delete_selected_entry():
+            entry = selected_entry.get("data")
+            if entry is not None:
+                delete_entry(entry)
+
+        def refresh_folder_tree():
+            existing_folders = folder_tree.get_children()
+            if existing_folders:
+                folder_tree.delete(*existing_folders)
+            folder_ids.clear()
+            folder_tree.insert("", "end", iid="all", text="All Folders")
+            for group in sorted(vault["groups"], key=str.casefold):
+                iid = f"folder:{group}"
+                folder_ids[group] = iid
+                folder_tree.insert("", "end", iid=iid, text=group)
+            iid = (
+                "all"
+                if selected_folder["name"] is None
+                else folder_ids.get(selected_folder["name"], "all")
+            )
+            folder_tree.selection_set(iid)
+            delete_folder_button.configure(
+                state=(
+                    "normal"
+                    if selected_folder["name"]
+                    and selected_folder["name"].casefold() != "general"
+                    else "disabled"
+                )
+            )
+
+        def on_folder_selected(event):
+            if event.widget is not folder_tree:
+                return
+            selection = folder_tree.selection()
+            if not selection:
+                return
+            iid = selection[0]
+            folder_name = None
+            if iid != "all":
+                folder_name = next(
+                    (name for name, folder_iid in folder_ids.items() if folder_iid == iid),
+                    None,
+                )
             selected_folder["name"] = folder_name
-            refresh_folder_buttons()
+            delete_folder_button.configure(
+                state=(
+                    "normal"
+                    if folder_name and folder_name.casefold() != "general"
+                    else "disabled"
+                )
+            )
             refresh_entries()
 
-        def refresh_folder_buttons():
-            for child in folder_list.winfo_children():
-                child.destroy()
-
-            folders = [None] + sorted(vault["groups"], key=str.casefold)
-            can_delete_folder = (
-                selected_folder["name"] is not None
-                and selected_folder["name"].casefold() != "general"
+        def on_entry_selected(event):
+            if event.widget is not entry_tree:
+                return
+            selection = entry_tree.selection()
+            if not selection:
+                return
+            entry_id = selection[0]
+            entry = next(
+                (item for item in vault["entries"] if item["id"] == entry_id),
+                None,
             )
-            delete_folder_button.configure(
-                state="normal" if can_delete_folder else "disabled"
-            )
-            for folder_name in folders:
-                active = folder_name == selected_folder["name"]
-                ctk.CTkButton(
-                    folder_list,
-                    text=folder_name or "All Folders",
-                    command=lambda name=folder_name: select_folder(name),
-                    fg_color=ACCENT_PINK if active else "#FFE0EC",
-                    hover_color=HOVER_PINK if active else BORDER_PINK,
-                    text_color="white" if active else TEXT_BERRY,
-                    anchor="w",
-                    height=32,
-                ).pack(fill="x", pady=2)
+            if entry is not None:
+                select_entry(entry)
 
         def refresh_entries(*_):
-            for child in entries_frame.winfo_children():
-                child.destroy()
-
+            existing_entries = entry_tree.get_children()
+            if existing_entries:
+                entry_tree.delete(*existing_entries)
             query = search_var.get().strip().casefold()
             visible_entries = [
                 entry
@@ -986,151 +1301,137 @@ class BlossomApp(ctk.CTk):
                     ).casefold()
                 )
             ]
+            visible_entries.sort(key=lambda item: item["title"].casefold())
             count_label.configure(
-                text=f"{len(visible_entries)} shown · {len(vault['entries'])} total entries"
+                text=f"{len(visible_entries)} shown  |  {len(vault['entries'])} total entries"
             )
+            visible_ids = {entry["id"] for entry in visible_entries}
 
-            if not visible_entries:
-                if query:
-                    text = "No entries match your search."
-                elif selected_folder["name"] is not None:
-                    text = f"No entries in {selected_folder['name']}."
-                else:
-                    text = "Your vault is empty. Choose Add Entry."
-                ctk.CTkLabel(
-                    entries_frame,
-                    text=text,
-                    text_color=TEXT_BERRY,
-                    font=("Segoe UI", 12),
-                ).pack(pady=24)
-                return
-
-            for entry in sorted(visible_entries, key=lambda item: item["title"].casefold()):
-                card = ctk.CTkFrame(
-                    entries_frame,
-                    fg_color=CARD_WHITE,
-                    corner_radius=14,
-                    border_width=1,
-                    border_color=BORDER_PINK,
+            if selected_entry["id"] not in visible_ids:
+                selected_entry["id"] = None
+                selected_entry["data"] = None
+                selected_entry_label.configure(
+                    text="Select an entry to view its saved details."
                 )
-                card.pack(fill="x", padx=8, pady=5)
+                edit_entry_button.configure(state="disabled")
+                delete_entry_button.configure(state="disabled")
 
-                details_frame = ctk.CTkFrame(card, fg_color="transparent")
-                details_frame.pack(side="left", fill="x", expand=True, padx=12, pady=9)
-                ctk.CTkLabel(
-                    details_frame,
-                    text=entry["title"] or "Untitled Entry",
-                    font=("Segoe UI", 13, "bold"),
-                    text_color=TEXT_BERRY,
-                    anchor="w",
-                ).pack(fill="x")
+            for entry in visible_entries:
+                entry_tree.insert(
+                    "",
+                    "end",
+                    iid=entry["id"],
+                    values=_vault_entry_row_values(entry),
+                )
 
-                details = [entry["group"], entry["username"], entry["website"]]
-                details_text = "  •  ".join(value for value in details if value) or "No extra details"
-                ctk.CTkLabel(
-                    details_frame,
-                    text=details_text,
-                    font=("Segoe UI", 10),
-                    text_color=TEXT_BERRY,
-                    anchor="w",
-                ).pack(fill="x", pady=(2, 0))
+            if selected_entry["id"] is not None:
+                selected = next(
+                    (
+                        entry for entry in visible_entries
+                        if entry["id"] == selected_entry["id"]
+                    ),
+                    None,
+                )
+                if selected is not None:
+                    entry_tree.selection_set(selected["id"])
+                    select_entry(selected)
 
-                actions = ctk.CTkFrame(card, fg_color="transparent")
-                actions.pack(side="right", padx=(4, 10), pady=8)
-                ctk.CTkButton(
-                    actions,
-                    text="Edit",
-                    command=lambda item=entry: edit_entry(item),
-                    fg_color=BABY_BLUE,
-                    hover_color=HOVER_BLUE,
-                    text_color=TEXT_BERRY,
-                    width=62,
-                    height=30,
-                ).pack(side="left", padx=3)
-                ctk.CTkButton(
-                    actions,
-                    text="Delete",
-                    command=lambda item=entry: delete_entry(item),
-                    fg_color="#FFE0EC",
-                    hover_color=BORDER_PINK,
-                    text_color=TEXT_BERRY,
-                    width=68,
-                    height=30,
-                ).pack(side="left", padx=3)
+        def on_entry_double_click(event):
+            row_id = entry_tree.identify_row(event.y)
+            if not row_id:
+                return
+            entry_tree.selection_set(row_id)
+            edit_selected_entry()
 
+        folder_tree.bind("<<TreeviewSelect>>", on_folder_selected)
+        entry_tree.bind("<<TreeviewSelect>>", on_entry_selected)
+        entry_tree.bind("<Double-1>", on_entry_double_click)
         search_var.trace_add("write", refresh_entries)
-        refresh_folder_buttons()
+        refresh_folder_tree()
         refresh_entries()
         if initial_password:
             add_entry(initial_password)
+        search_entry.focus_set()
 
-    def _open_entry_editor(self, parent, entry, on_save, title):
-        """Edit one entry without displaying its password unless requested."""
-        win = ctk.CTkToplevel(parent)
+    def _open_entry_editor(self, parent, entry, on_save, title, folders):
+        """Edit one entry without showing its password by default."""
+        win = tk.Toplevel(parent)
         win.title(title)
-        win.geometry("480x600")
-        win.configure(fg_color=BG_PINK)
+        win.geometry("460x520")
+        win.minsize(400, 440)
+        win.resizable(True, True)
         win.transient(parent)
         win.grab_set()
 
-        form = ctk.CTkScrollableFrame(win, fg_color="transparent")
-        form.pack(fill="both", expand=True, padx=10, pady=10)
+        form = ttk.Frame(win, padding=12)
+        form.pack(fill="both", expand=True)
+        form.columnconfigure(1, weight=1)
 
         fields = {}
-        for label, name in (
+        for row, (label, name) in enumerate((
             ("Title", "title"),
             ("Username", "username"),
             ("Password", "password"),
             ("Website", "website"),
             ("Folder", "group"),
-        ):
-            ctk.CTkLabel(
-                form,
-                text=label,
-                font=("Segoe UI", 11, "bold"),
-                text_color=TEXT_BERRY,
-                anchor="w",
-            ).pack(fill="x", padx=10, pady=(7, 2))
-            field = ctk.CTkEntry(
-                form,
-                fg_color=CARD_WHITE,
-                text_color=TEXT_BERRY,
-                border_color=BORDER_PINK,
+        )):
+            ttk.Label(form, text=label).grid(
+                row=row, column=0, sticky="w", padx=(0, 8), pady=4
             )
-            field.pack(fill="x", padx=10)
-            field.insert(0, entry.get(name, ""))
+            if name == "group":
+                current_group = entry.get(name, "General").strip() or "General"
+                folder_choices = _vault_folder_choices(folders, current_group)
+                field = ttk.Combobox(
+                    form,
+                    values=folder_choices,
+                    state="readonly",
+                )
+                field.set(
+                    next(
+                        folder
+                        for folder in folder_choices
+                        if folder.casefold() == current_group.casefold()
+                    )
+                )
+            else:
+                field = ttk.Entry(form)
+                field.insert(0, entry.get(name, ""))
+            field.grid(row=row, column=1, sticky="ew", pady=4)
             fields[name] = field
 
         fields["password"].configure(show="*")
-        show_password = ctk.BooleanVar(master=win, value=False)
-        ctk.CTkCheckBox(
+        show_password = tk.BooleanVar(master=win, value=False)
+        ttk.Checkbutton(
             form,
             text="Show password",
             variable=show_password,
             command=lambda: fields["password"].configure(
                 show="" if show_password.get() else "*"
             ),
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color=TEXT_BERRY,
-        ).pack(anchor="w", padx=10, pady=(5, 2))
+        ).grid(row=5, column=1, sticky="w", pady=(0, 6))
 
-        ctk.CTkLabel(
-            form,
-            text="Notes",
-            font=("Segoe UI", 11, "bold"),
-            text_color=TEXT_BERRY,
-            anchor="w",
-        ).pack(fill="x", padx=10, pady=(7, 2))
-        notes = ctk.CTkTextbox(
-            form,
-            height=110,
-            fg_color=CARD_WHITE,
-            text_color=TEXT_BERRY,
-            border_color=BORDER_PINK,
-            border_width=1,
+        ttk.Label(form, text="Notes").grid(
+            row=6, column=0, sticky="nw", padx=(0, 8), pady=4
         )
-        notes.pack(fill="x", padx=10)
+        notes_frame = ttk.Frame(form)
+        notes_frame.grid(row=6, column=1, sticky="nsew", pady=4)
+        form.rowconfigure(6, weight=1)
+        notes = tk.Text(
+            notes_frame,
+            height=8,
+            wrap="word",
+            background=CARD_WHITE,
+            foreground=TEXT_BERRY,
+            font=self.default_font,
+            relief=tk.SUNKEN,
+            borderwidth=1,
+        )
+        notes.pack(side="left", fill="both", expand=True)
+        notes_scrollbar = ttk.Scrollbar(
+            notes_frame, orient="vertical", command=notes.yview
+        )
+        notes_scrollbar.pack(side="right", fill="y")
+        notes.configure(yscrollcommand=notes_scrollbar.set)
         notes.insert("1.0", entry.get("notes", ""))
 
         def save_changes():
@@ -1149,26 +1450,21 @@ class BlossomApp(ctk.CTk):
             if on_save(updated):
                 win.destroy()
 
-        buttons = ctk.CTkFrame(form, fg_color="transparent")
-        buttons.pack(fill="x", padx=10, pady=14)
-        ctk.CTkButton(
-            buttons,
-            text="Cancel",
-            command=win.destroy,
-            fg_color=BABY_BLUE,
-            hover_color=HOVER_BLUE,
-            text_color=TEXT_BERRY,
-        ).pack(side="right", padx=(6, 0))
-        ctk.CTkButton(
+        buttons = ttk.Frame(form)
+        buttons.grid(row=7, column=0, columnspan=2, sticky="e", pady=(8, 0))
+        ttk.Button(
             buttons,
             text="Save Entry",
             command=save_changes,
-            fg_color=ACCENT_PINK,
-            hover_color=HOVER_PINK,
-            text_color="white",
-        ).pack(side="right")
+            style="Pink.TButton",
+        ).pack(side="right", padx=(4, 0))
+        ttk.Button(buttons, text="Cancel", command=win.destroy).pack(
+            side="right"
+        )
+        fields["title"].focus_set()
 
 if __name__ == "__main__":
     # This starts the desktop window when this file is run directly.
+    _enable_windows_dpi_awareness()
     app = BlossomApp()
     app.mainloop()

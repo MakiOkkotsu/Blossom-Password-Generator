@@ -18,10 +18,12 @@ class PasswordAssessmentTests(unittest.TestCase):
         self.assertGreater(bits, 80)
 
     def test_short_password_is_flagged(self):
-        level, bits, _ = assess_password("x7!")
+        level, bits, guidance = assess_password("x7!")
 
         self.assertEqual(level, "Weak")
         self.assertIsNotNone(bits)
+        self.assertIn("educational use only", guidance)
+        self.assertIn("not recommended", guidance)
 
     def test_keyboard_sequence_is_flagged(self):
         level, _, _ = assess_password("MyPass-asdf-Long")

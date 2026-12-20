@@ -1,10 +1,15 @@
-"""Create secure random passwords and estimate their strength."""
+"""Generate random passwords and estimate their strength.
+
+The 8-character minimum is for education only, not real accounts.
+"""
 
 import math
 import secrets
 import string
 
 SYMBOLS = "!@#$%^&*()-_=+[]{}?"
+MIN_PASSWORD_LENGTH = 8
+MAX_PASSWORD_LENGTH = 128
 
 
 def generate_password(
@@ -28,7 +33,7 @@ def generate_password(
     if not pools:
         pools.append(string.ascii_lowercase)
 
-    length = max(8, min(128, int(length)))
+    length = max(MIN_PASSWORD_LENGTH, min(MAX_PASSWORD_LENGTH, int(length)))
     all_chars = "".join(pools)
 
     # Add one character from each chosen group, then fill the remaining spots.

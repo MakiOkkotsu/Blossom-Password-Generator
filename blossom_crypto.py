@@ -1,10 +1,11 @@
-"""Encrypt and decrypt the password vault file."""
+"""Encrypt, decrypt, and protect Blossom's local vault files."""
 
 import base64
 import json
 import os
 import shutil
 import sys
+import tempfile
 from pathlib import Path
 from uuid import uuid4
 
@@ -34,6 +35,156 @@ KDF_ITERATIONS = 600_000
 VAULT_FORMAT_VERSION = 2
 
 
+def _set_windows_path_permissions(path: Path, is_directory: bool = False) -> None:
+    """Limit a Windows path's DACL to the current user and trusted system accounts."""
+    import ctypes
+    from ctypes import wintypes
+
+    advapi32 = ctypes.WinDLL("advapi32", use_last_error=True)
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+    kernel32.CloseHandle.argtypes = (wintypes.HANDLE,)
+    kernel32.CloseHandle.restype = wintypes.BOOL
+    kernel32.LocalFree.argtypes = (ctypes.c_void_p,)
+    kernel32.LocalFree.restype = ctypes.c_void_p
+
+    advapi32.OpenProcessToken.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.HANDLE),
+    )
+    advapi32.OpenProcessToken.restype = wintypes.BOOL
+    advapi32.GetTokenInformation.argtypes = (
+        wintypes.HANDLE,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        wintypes.DWORD,
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    advapi32.GetTokenInformation.restype = wintypes.BOOL
+    advapi32.ConvertSidToStringSidW.argtypes = (
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.LPWSTR),
+    )
+    advapi32.ConvertSidToStringSidW.restype = wintypes.BOOL
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.argtypes = (
+        wintypes.LPCWSTR,
+        wintypes.DWORD,
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.DWORD),
+    )
+    advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW.restype = wintypes.BOOL
+    advapi32.GetSecurityDescriptorDacl.argtypes = (
+        ctypes.c_void_p,
+        ctypes.POINTER(wintypes.BOOL),
+        ctypes.POINTER(ctypes.c_void_p),
+        ctypes.POINTER(wintypes.BOOL),
+    )
+    advapi32.GetSecurityDescriptorDacl.restype = wintypes.BOOL
+    advapi32.SetNamedSecurityInfoW.argtypes = (
+        wintypes.LPWSTR,
+        wintypes.DWORD,
+        wintypes.DWORD,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+        ctypes.c_void_p,
+    )
+    advapi32.SetNamedSecurityInfoW.restype = wintypes.DWORD
+
+    class SidAndAttributes(ctypes.Structure):
+        _fields_ = [("sid", ctypes.c_void_p), ("attributes", wintypes.DWORD)]
+
+    class TokenUser(ctypes.Structure):
+        _fields_ = [("user", SidAndAttributes)]
+
+    token = wintypes.HANDLE()
+    if not advapi32.OpenProcessToken(
+        kernel32.GetCurrentProcess(), 0x0008, ctypes.byref(token)
+    ):
+        raise ctypes.WinError(ctypes.get_last_error())
+
+    sid_string = wintypes.LPWSTR()
+    security_descriptor = ctypes.c_void_p()
+    try:
+        token_size = wintypes.DWORD()
+        advapi32.GetTokenInformation(token, 1, None, 0, ctypes.byref(token_size))
+        if not token_size.value:
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        token_buffer = ctypes.create_string_buffer(token_size.value)
+        if not advapi32.GetTokenInformation(
+            token, 1, token_buffer, token_size, ctypes.byref(token_size)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        token_user = ctypes.cast(token_buffer, ctypes.POINTER(TokenUser)).contents
+        if not advapi32.ConvertSidToStringSidW(
+            token_user.user.sid, ctypes.byref(sid_string)
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        inheritance = "OICI" if is_directory else ""
+        sddl = (
+            f"D:P(A;{inheritance};FA;;;{sid_string.value})"
+            f"(A;{inheritance};FA;;;SY)(A;{inheritance};FA;;;BA)"
+        )
+        if not advapi32.ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            sddl, 1, ctypes.byref(security_descriptor), None
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+        dacl_present = wintypes.BOOL()
+        dacl_defaulted = wintypes.BOOL()
+        dacl = ctypes.c_void_p()
+        if not advapi32.GetSecurityDescriptorDacl(
+            security_descriptor,
+            ctypes.byref(dacl_present),
+            ctypes.byref(dacl),
+            ctypes.byref(dacl_defaulted),
+        ):
+            raise ctypes.WinError(ctypes.get_last_error())
+        if not dacl_present.value:
+            raise OSError("Could not create a private Windows access-control list.")
+
+        status = advapi32.SetNamedSecurityInfoW(
+            str(path),
+            1,
+            0x00000004 | 0x80000000,
+            None,
+            None,
+            dacl,
+            None,
+        )
+        if status:
+            raise ctypes.WinError(status)
+    finally:
+        if security_descriptor.value:
+            kernel32.LocalFree(security_descriptor)
+        if sid_string:
+            kernel32.LocalFree(ctypes.cast(sid_string, ctypes.c_void_p))
+        kernel32.CloseHandle(token)
+
+
+def _restrict_path_permissions(path: Path, is_directory: bool = False) -> None:
+    """Restrict vault paths to the current user on Windows and POSIX systems."""
+    if os.name == "nt":
+        _set_windows_path_permissions(path, is_directory)
+    else:
+        path.chmod(0o700 if is_directory else 0o600)
+
+
+def secure_user_data_directory(path: Path = USER_DATA_DIRECTORY) -> None:
+    """Create and restrict Blossom's default data directory."""
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    _restrict_path_permissions(path, is_directory=True)
+
+
+def secure_vault_file(path: Path) -> None:
+    """Restrict access to an existing vault file."""
+    if path.exists():
+        _restrict_path_permissions(path)
+
+
 def migrate_legacy_vault(
     legacy_path: Path = LEGACY_VAULT_PATH,
     current_path: Path = VAULT_PATH,
@@ -56,6 +207,7 @@ def migrate_legacy_vault(
                 shutil.copyfileobj(source, destination)
                 destination.flush()
                 os.fsync(destination.fileno())
+        _restrict_path_permissions(current_path)
         legacy_path.unlink()
     except OSError:
         if destination_created:
@@ -176,6 +328,7 @@ def load_vault(master_password: str, path: Path = VAULT_PATH) -> dict:
     """Read a vault file and decrypt its saved data."""
     if not path.exists():
         return {}
+    secure_vault_file(path)
     raw = json.loads(path.read_text(encoding="utf-8"))
     # The salt is stored beside the encrypted data so the same key can be derived later.
     salt = base64.b64decode(raw["salt"])
@@ -195,7 +348,27 @@ def save_vault(master_password: str, data: dict, path: Path = VAULT_PATH) -> Non
         "salt": base64.b64encode(salt).decode("utf-8"),
         "token": token.decode("utf-8"),
     }
-    path.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    serialized_payload = json.dumps(payload, indent=2)
+    temporary_path = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=path.parent,
+            prefix=f".{path.name}.",
+            suffix=".enc",
+            delete=False,
+        ) as temporary_file:
+            temporary_path = Path(temporary_file.name)
+            _restrict_path_permissions(temporary_path)
+            temporary_file.write(serialized_payload)
+            temporary_file.flush()
+            os.fsync(temporary_file.fileno())
+        os.replace(temporary_path, path)
+        temporary_path = None
+    finally:
+        if temporary_path is not None:
+            temporary_path.unlink(missing_ok=True)
 
 
 __all__ = [
@@ -209,6 +382,8 @@ __all__ = [
     "empty_vault",
     "normalize_vault",
     "derive_key",
+    "secure_user_data_directory",
+    "secure_vault_file",
     "vault_exists",
     "load_vault",
     "save_vault",
