@@ -100,9 +100,9 @@ To scan the pinned dependencies for known advisories, install `pip-audit` and ru
 - The password checker runs locally and does not save or send your password. Its bit estimate assumes random character choices; human choices are less random, so common-password and pattern warnings take priority. Its built-in list is limited and cannot check every leaked password. Clear the field when finished.
 - The Windows executable is unsigned, so SmartScreen may warn. **You decide whether to trust and run it.** I do not knowingly include malicious code, but this project has not been independently audited.
 
-### 🌼 Optional Microsoft Defender exclusion
+### 🌼 Optional Microsoft Defender exclusion if app is blocked.
 
-Only if you trust the copy you built or downloaded: **Windows Security** → **Virus & threat protection** → **Manage settings** → **Add or remove exclusions** → **Add an exclusion** → **File**. Select only `Blossom.exe`. This skips Defender scanning for that file; it does not verify the app.
+**Windows Security** → **Virus & threat protection** → **Manage settings** → **Add or remove exclusions** → **Add an exclusion** → **File**. Select only `Blossom.exe`. This skips Defender scanning for that file; it does not verify the app. Disclaimer: I would never use malicious code but do this at your own risk.
 
 ## 📜 License
 

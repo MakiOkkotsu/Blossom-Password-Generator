@@ -30,6 +30,23 @@ BABY_BLUE = "#BCE7FD"
 TEXT_BERRY = "#5C374C"
 BORDER_PINK = "#F2C2D0"
 CLIPBOARD_CLEAR_SECONDS = 30
+STRENGTH_COLORS = (
+    "#EAF8FF",
+    "#E3F5FE",
+    "#DCF2FD",
+    "#D5EFFC",
+    "#CEECFB",
+    "#C7E8FA",
+    "#C0E5F9",
+    "#B9E2F8",
+    "#ABDCF6",
+    "#A5D9F5",
+    "#B8D4EA",
+    "#D4CDE5",
+    "#FFB3C6",
+    "#FF85A2",
+    "#FF4D88",
+)
 
 
 def _resource_path(relative_path: str) -> Path:
@@ -84,6 +101,22 @@ def _format_duration(seconds: float) -> str:
     if years >= 13_800_000_000:
         return "longer than the age of the universe"
     return f"{years:,.1f} years"
+
+
+def _strength_progress(entropy: float, length: int) -> float:
+    """Map the minimum password length to zero and full strength to 100."""
+    if length <= MIN_PASSWORD_LENGTH:
+        return 0.0
+
+    minimum_entropy = MIN_PASSWORD_LENGTH * entropy / length
+    progress = (entropy - minimum_entropy) / (100 - minimum_entropy) * 100
+    return max(0.0, min(progress, 100.0))
+
+
+def _strength_color(progress: float) -> str:
+    """Choose one of 15 blue-to-pink shades based on meter progress."""
+    index = int(max(0.0, min(progress, 100.0)) / 100 * len(STRENGTH_COLORS))
+    return STRENGTH_COLORS[min(index, len(STRENGTH_COLORS) - 1)]
 
 
 def _vault_entry_row_values(entry: dict) -> tuple[str, ...]:
@@ -181,6 +214,7 @@ class BlossomApp(tk.Tk):
         self._prepare_vault_storage()
         self.password_var = tk.StringVar()
         self.length_var = tk.IntVar(value=20)
+        self.length_slider_var = tk.DoubleVar(value=20)
         self.use_upper = tk.BooleanVar(value=True)
         self.use_lower = tk.BooleanVar(value=True)
         self.use_digits = tk.BooleanVar(value=True)
@@ -298,13 +332,13 @@ class BlossomApp(tk.Tk):
         )
         self.style.configure(
             "Blossom.Horizontal.TProgressbar",
+            thickness=12,
             troughcolor=CARD_WHITE,
             background=ACCENT_PINK,
             bordercolor=BORDER_PINK,
             lightcolor=ACCENT_PINK,
             darkcolor=ACCENT_PINK,
         )
-
     def _make_menu(self):
         menu_bar = tk.Menu(self)
         file_menu = tk.Menu(menu_bar, tearoff=False)
@@ -371,7 +405,6 @@ class BlossomApp(tk.Tk):
             ttk.Button(toolbar, text=label, command=command, style=style).pack(
                 side="left", padx=2
             )
-
         ttk.Label(
             toolbar, text="Zoom", style="Toolbar.TLabel"
         ).pack(side="right", padx=(6, 2))
@@ -503,9 +536,13 @@ class BlossomApp(tk.Tk):
             options_frame,
             from_=MIN_PASSWORD_LENGTH,
             to=64,
-            variable=self.length_var,
+            variable=self.length_slider_var,
             command=self._on_length_change,
         )
+        self.length_slider.bind(
+            "<ButtonRelease-1>", self._on_length_slider_release
+        )
+        self.length_slider.bind("<KeyRelease>", self._on_length_slider_release)
         self.length_slider.pack(fill="x", pady=(4, 8))
         self.minimum_length_note = ttk.Label(
             options_frame,
@@ -720,11 +757,14 @@ class BlossomApp(tk.Tk):
         )
 
     def _on_length_change(self, val):
-        """Update the length label and make a password with the new length."""
+        """Update the selected password length while the slider moves."""
         length = max(MIN_PASSWORD_LENGTH, min(64, round(float(val))))
         self.length_var.set(length)
         self.len_label.configure(text=f"Password Length: {length}")
-        self.generate_password()
+
+    def _on_length_slider_release(self, event):
+        """Generate once after the slider interaction has finished."""
+        event.widget.after_idle(self.generate_password)
 
     def generate_password(self):
         """Make a password and refresh the strength and guessing-time display."""
@@ -737,14 +777,8 @@ class BlossomApp(tk.Tk):
         )
         self.password_var.set(password)
 
-        if entropy < 60:
-            progress, color = 0.35, "#FFB3C6"
-        elif entropy < 80:
-            progress, color = 0.65, "#7CC6FE"
-        elif entropy < 100:
-            progress, color = 0.85, ACCENT_PINK
-        else:
-            progress, color = 1.0, "#FF4D88"
+        progress = _strength_progress(entropy, self.length_var.get())
+        color = _strength_color(progress)
 
         self.strength_label.configure(text=f"Strength: {tier} ({entropy:.0f} bits)")
         # About half of all possible guesses would be tried on average.
@@ -761,7 +795,7 @@ class BlossomApp(tk.Tk):
                 "randomly generated passwords are much harder to predict."
             )
         )
-        self.strength_bar.configure(value=progress * 100)
+        self.strength_bar.configure(value=progress)
         self.style.configure(
             "Blossom.Horizontal.TProgressbar",
             background=color,
