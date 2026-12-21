@@ -3,7 +3,7 @@
 ## Build and publish the app
 
 1. Install Python 3.9.2–3.15.
-2. Download and extract the project source. Open the project folder in File Explorer, click the address bar, type `powershell`, and press Enter.
+2. Download and extract the project source. In File Explorer, open the project folder, right-click an empty area, and choose **Open in Terminal**.
 3. Paste these commands into PowerShell to create the environment and install dependencies:
 
    ```powershell
@@ -20,16 +20,16 @@
    .\venv\Scripts\python.exe -m pip_audit -r requirements.txt
    ```
 
-5. To run the app from source, run:
-
-   ```powershell
-   .\venv\Scripts\python.exe .\blossom.py
-   ```
-
-6. To build the standalone app, run:
+5. To build the standalone app, run:
 
    ```powershell
    .\build_windows.bat
+   ```
+
+6. To run the app from source, run:
+
+   ```powershell
+   .\venv\Scripts\python.exe .\blossom.py
    ```
 
 7. The file is created at `dist\Blossom.exe`.

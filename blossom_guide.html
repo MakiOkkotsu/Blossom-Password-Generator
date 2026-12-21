@@ -45,6 +45,38 @@
     background: #fff0f5;
     overflow-wrap: anywhere;
   }
+  .copy-block {
+    position: relative;
+    margin: 10px 0;
+  }
+  .copy-block pre {
+    margin: 0;
+    padding: 42px 12px 12px;
+    overflow-x: auto;
+    border: 1px solid var(--border);
+    border-radius: 8px;
+    background: #fff0f5;
+  }
+  .copy-block pre code {
+    padding: 0;
+    background: transparent;
+    white-space: pre;
+  }
+  .copy-button {
+    position: absolute;
+    top: 7px;
+    right: 7px;
+    padding: 5px 10px;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    color: var(--berry);
+    background: var(--white);
+    cursor: pointer;
+  }
+  .copy-status {
+    margin-left: 8px;
+    font-size: 0.9em;
+  }
   li { margin: 7px 0; }
   .note {
     padding: 10px 14px;
@@ -79,16 +111,38 @@
     <h2>2. Build the app</h2>
     <ol>
       <li>Install Python 3.9.2 through 3.15.</li>
-      <li>Download and extract the source. Open the project folder in File Explorer, click the address bar, type <code>powershell</code>, and press Enter.</li>
+      <li>Download and extract the source. In File Explorer, open the project folder, right-click an empty area, and choose <strong>Open in Terminal</strong>.</li>
       <li>Paste these commands into PowerShell to create the environment and install dependencies:
-        <p><code>python -m venv venv</code><br><code>.\venv\Scripts\python.exe -m pip install -r requirements.txt</code></p>
+        <div class="copy-block">
+          <button class="copy-button" type="button">Copy</button>
+          <pre><code>python -m venv venv
+.\venv\Scripts\python.exe -m pip install -r requirements.txt</code></pre>
+          <span class="copy-status" aria-live="polite"></span>
+        </div>
         <code>pip</code> comes with Python. The install step needs an internet connection.
       </li>
       <li><strong>Optional dependency audit:</strong> paste these commands to check the pinned dependencies for known advisories:
-        <p><code>.\venv\Scripts\python.exe -m pip install pip-audit</code><br><code>.\venv\Scripts\python.exe -m pip_audit -r requirements.txt</code></p>
+        <div class="copy-block">
+          <button class="copy-button" type="button">Copy</button>
+          <pre><code>.\venv\Scripts\python.exe -m pip install pip-audit
+.\venv\Scripts\python.exe -m pip_audit -r requirements.txt</code></pre>
+          <span class="copy-status" aria-live="polite"></span>
+        </div>
       </li>
-      <li>To run directly from source, run <code>.\venv\Scripts\python.exe .\blossom.py</code>.</li>
-      <li>To create the standalone app, run <code>build_windows.bat</code>.</li>
+      <li>To create the standalone app, run:
+        <div class="copy-block">
+          <button class="copy-button" type="button">Copy</button>
+          <pre><code>.\build_windows.bat</code></pre>
+          <span class="copy-status" aria-live="polite"></span>
+        </div>
+      </li>
+      <li>To run the app from source, run:
+        <div class="copy-block">
+          <button class="copy-button" type="button">Copy</button>
+          <pre><code>.\venv\Scripts\python.exe .\blossom.py</code></pre>
+          <span class="copy-status" aria-live="polite"></span>
+        </div>
+      </li>
       <li>The built file is at <code>dist\Blossom.exe</code>.</li>
     </ol>
     <p>Optional: right-click the EXE and choose <strong>Show more options</strong> → <strong>Send to</strong> → <strong>Desktop (create shortcut)</strong>. To pin it to the taskbar, run Blossom, right-click its taskbar icon, and choose <strong>Pin to taskbar</strong>.</p>
@@ -151,8 +205,45 @@
     <ol>
       <li>See the optional dependency-audit commands in section 2.</li>
       <li>The standalone executable is unsigned, so Windows SmartScreen may show a warning.</li>
-      <li>Before publishing, check that no real vault files, passwords, or other secrets are included in the repository.</li>
-    </ol>
   </section>
+  <script>
+    async function copyCommand(text) {
+      if (navigator.clipboard && window.isSecureContext) {
+        try {
+          await navigator.clipboard.writeText(text);
+          return;
+        } catch (error) {
+          // Fall back for local files and browsers that deny clipboard access.
+        }
+      }
+
+      const field = document.createElement("textarea");
+      field.value = text;
+      field.setAttribute("readonly", "");
+      field.style.position = "fixed";
+      field.style.opacity = "0";
+      document.body.appendChild(field);
+      field.select();
+      const copied = document.execCommand("copy");
+      field.remove();
+      if (!copied) {
+        throw new Error("Clipboard copy was not available.");
+      }
+    }
+
+    document.querySelectorAll(".copy-button").forEach((button) => {
+      button.addEventListener("click", async () => {
+        const block = button.closest(".copy-block");
+        const command = block.querySelector("pre code").textContent;
+        const status = block.querySelector(".copy-status");
+        try {
+          await copyCommand(command);
+          status.textContent = "Copied.";
+        } catch (error) {
+          status.textContent = "Copy failed. Select the commands and press Ctrl+C.";
+        }
+      });
+    });
+  </script>
 </body>
 </html>
