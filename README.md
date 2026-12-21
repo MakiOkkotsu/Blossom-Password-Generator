@@ -1,6 +1,6 @@
 # 🌸 Blossom Password Generator & Vault 🎀
 
-Blossom is a local desktop password generator and encrypted vault.The generator offers lengths from 8 to 64 characters; **8 characters is allowed for educational purposes only and is not recommended for real accounts.**
+Blossom is a local desktop password generator and encrypted vault. No online account needed. The generator offers lengths from 8 to 64 characters; **8 characters is allowed for educational purposes only and is not recommended for real accounts.**
 
 > 🌷 **Learning project:** Blossom has not had an independent security audit, so it is not a replacement for a professionally audited password manager.
 
