@@ -1,6 +1,6 @@
 # 🌸 Blossom Password Generator & Vault 🎀
 
-Blossom is a local desktop password generator and encrypted vault. The classic, resizable Tk interface uses soft pink and blue accents, supports zoom, and needs no online account. The generator offers lengths from 8 to 64 characters; **8 characters is allowed for educational purposes only and is not recommended for real accounts.**
+Blossom is a local desktop password generator and encrypted vault.The generator offers lengths from 8 to 64 characters; **8 characters is allowed for educational purposes only and is not recommended for real accounts.**
 
 > 🌷 **Learning project:** Blossom has not had an independent security audit, so it is not a replacement for a professionally audited password manager.
 
@@ -12,10 +12,7 @@ Blossom is a local desktop password generator and encrypted vault. The classic, 
 | 🔐 Encrypted vault | Keeps logins and notes in a master-password-protected `.enc` file. |
 | 🗂️ Vault workspace | Browse folders and a searchable entry table; choose an existing folder from the entry editor's dropdown. Passwords stay masked in the list. |
 | 🔎 Password check | Checks common passwords and patterns offline, with a math-based estimate. |
-| 🪟 Classic desktop style | Traditional menus, raised controls, and a compact table with Blossom pink and blue accents. The window is resizable, with a scrollable generator layout for smaller screens. |
-| 🔍 Zoom controls | Adjust the app's widget size from 75% to 150%, or reset to 100%. |
 
-The app uses Tk's classic widget theme for a familiar Windows desktop feel. The top toolbar provides quick access to create, open, and save to a vault. The vault view has a folder tree, entry list, and details panel. On Windows, DPI awareness is enabled to help keep the interface sharp on high-resolution displays.
 
 Blossom uses Fernet encryption with keys derived by PBKDF2-HMAC-SHA256 (600,000 iterations). The `.enc` vault is encrypted JSON.
 
@@ -36,7 +33,7 @@ The visible passwords are disposable examples made for these screenshots; do not
 
 The main screen generates a password, shows its strength estimate, and provides quick vault actions. The password-options panel lets users select a length and character groups.
 
-![Blossom password generator at 100% zoom](screenshots/generator-overview.png)
+![Blossom password generator](screenshots/generator-overview.png)
 
 ### 🔎 Bits & Strength
 
@@ -82,15 +79,12 @@ After copying a generated password, Blossom shows a countdown and clears it from
 
 ## 🪴 Get started
 
-Requires Python 3.9.2 through 3.15. From the project folder:
+For step-by-step installation and usage instructions, see:
 
-```powershell
-python -m venv venv
-.\venv\Scripts\python.exe -m pip install -r requirements.txt
-.\venv\Scripts\python.exe .\blossom.py
-```
+- [How to Install Blossom](HOW_TO_INSTALL.md)
+- [Blossom Setup and Use Guide](blossom_guide.html)
 
-To build the standalone Windows app, run `build_windows.bat`. Find it at `dist\Blossom.exe`.
+## Optional dependency audit
 
 To scan the pinned dependencies for known advisories, install `pip-audit` and run:
 
