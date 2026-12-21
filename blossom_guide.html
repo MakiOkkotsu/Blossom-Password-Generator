@@ -76,7 +76,7 @@
   </section>
 
   <section>
-    <h2>2. Build and publish the app (maintainer)</h2>
+    <h2>2. Build the app</h2>
     <ol>
       <li>Install Python 3.9.2 through 3.15.</li>
       <li>Download and extract the source. Open the project folder in File Explorer, click the address bar, type <code>powershell</code>, and press Enter.</li>
@@ -84,25 +84,19 @@
         <p><code>python -m venv venv</code><br><code>.\venv\Scripts\python.exe -m pip install -r requirements.txt</code></p>
         <code>pip</code> comes with Python. The install step needs an internet connection.
       </li>
+      <li><strong>Optional dependency audit:</strong> paste these commands to check the pinned dependencies for known advisories:
+        <p><code>.\venv\Scripts\python.exe -m pip install pip-audit</code><br><code>.\venv\Scripts\python.exe -m pip_audit -r requirements.txt</code></p>
+      </li>
       <li>To run directly from source, run <code>.\venv\Scripts\python.exe .\blossom.py</code>.</li>
-      <li>To create the standalone app, run <code>build_windows.bat</code>. It creates <code>dist\Blossom.exe</code>.</li>
-      <li>Publish <code>dist\Blossom.exe</code> as a GitHub Release asset so users can download it. There is currently no published release.</li>
+      <li>To create the standalone app, run <code>build_windows.bat</code>.</li>
+      <li>The built file is at <code>dist\Blossom.exe</code>.</li>
     </ol>
-  </section>
-
-  <section>
-    <h2>3. Install and run the Windows app (user)</h2>
-    <ol>
-      <li>Download <code>Blossom.exe</code> from a trusted source. A source ZIP is not a ready-to-run app.</li>
-      <li>Double-click <code>Blossom.exe</code>. The standalone app does not require Python or <code>pip</code>.</li>
-      <li>To create a desktop shortcut, right-click the EXE and choose <strong>Show more options</strong> (if shown) → <strong>Send to</strong> → <strong>Desktop (create shortcut)</strong>.</li>
-      <li>To pin Blossom to the taskbar, run it, right-click its taskbar icon, and choose <strong>Pin to taskbar</strong>.</li>
-    </ol>
+    <p>Optional: right-click the EXE and choose <strong>Show more options</strong> → <strong>Send to</strong> → <strong>Desktop (create shortcut)</strong>. To pin it to the taskbar, run Blossom, right-click its taskbar icon, and choose <strong>Pin to taskbar</strong>.</p>
     <p>The default encrypted vault is stored separately in <code>%LOCALAPPDATA%\Blossom\blossom_vault.enc</code>. Removing the app executable does not remove the vault.</p>
   </section>
 
   <section>
-    <h2>4. Use the app</h2>
+    <h2>3. Use the app</h2>
     <ul>
       <li>Generate a password from 8 to 64 characters and select which character groups to use. Eight characters is allowed for educational purposes only and is not recommended for real accounts; choose longer, unique passwords.</li>
       <li>The app uses classic desktop menus and controls with soft Blossom pink and blue accents. Its window is resizable, and the generator scrolls when the window is short. Use the toolbar to create or open a vault, save the current password, or change zoom from 75% to 150%. Click the percentage to reset.</li>
@@ -113,7 +107,7 @@
   </section>
 
   <section>
-    <h2>5. What the screenshots show</h2>
+    <h2>4. What the screenshots show</h2>
     <p>The images below are examples of Blossom's current classic pink-and-blue interface. Any visible generated password is disposable and must not be reused.</p>
     <h3>Password generator</h3>
     <p>Generate passwords, view the strength estimate, open vault actions, and adjust password length and character groups.</p>
@@ -142,7 +136,7 @@
   </section>
 
   <section>
-    <h2>6. Vault storage and safety</h2>
+    <h2>5. Vault storage and safety</h2>
     <ul>
       <li>On Windows, the default vault is <code>%LOCALAPPDATA%\Blossom\blossom_vault.enc</code>. If the old default Desktop vault exists and the new one does not, Blossom moves it to this location.</li>
       <li>Vault data is encrypted JSON using Fernet and a key derived with PBKDF2-HMAC-SHA256. It is not a KeePass <code>.kdbx</code> database.</li>
@@ -153,9 +147,9 @@
   </section>
 
   <section>
-    <h2>7. Dependency scan</h2>
+    <h2>6. Dependency scan</h2>
     <ol>
-      <li>To scan pinned dependencies, install <code>pip-audit</code> and run <code>python -m pip_audit -r requirements.txt</code>.</li>
+      <li>See the optional dependency-audit commands in section 2.</li>
       <li>The standalone executable is unsigned, so Windows SmartScreen may show a warning.</li>
       <li>Before publishing, check that no real vault files, passwords, or other secrets are included in the repository.</li>
     </ol>

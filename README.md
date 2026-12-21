@@ -89,8 +89,8 @@ For step-by-step installation and usage instructions, see:
 To scan the pinned dependencies for known advisories, install `pip-audit` and run:
 
 ```powershell
-python -m pip install pip-audit
-python -m pip_audit -r requirements.txt
+.\venv\Scripts\python.exe -m pip install pip-audit
+.\venv\Scripts\python.exe -m pip_audit -r requirements.txt
 ```
 
 ## 🔐 Vault & password safety
