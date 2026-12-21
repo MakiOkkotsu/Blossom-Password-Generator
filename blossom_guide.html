@@ -140,7 +140,7 @@
     <ul>
       <li>On Windows, the default vault is <code>%LOCALAPPDATA%\Blossom\blossom_vault.enc</code>. If the old default Desktop vault exists and the new one does not, Blossom moves it to this location.</li>
       <li>Vault data is encrypted JSON using Fernet and a key derived with PBKDF2-HMAC-SHA256. It is not a KeePass <code>.kdbx</code> database.</li>
-      <li>Vault files are restricted to your account, Windows SYSTEM, and local Administrators on Windows; macOS/Linux files use owner-only permissions. Custom vault files are restricted individually.</li>
+      <li>Vault files are restricted to your account, Windows SYSTEM, and local Administrators. Custom vault files are restricted individually.</li>
       <li>Keep the master password and a secure backup safe. Blossom cannot recover a lost master password.</li>
     </ul>
     <p class="note">Blossom is a learning project and has not had an independent security audit. The password checker is an estimate, not proof that a password is safe.</p>

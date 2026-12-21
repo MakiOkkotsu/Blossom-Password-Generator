@@ -96,7 +96,7 @@ To scan the pinned dependencies for known advisories, install `pip-audit` and ru
 ## 🔐 Vault & password safety
 
 - Keep your master password and a secure backup safe. Blossom cannot recover a lost master password.
-- Vault files are restricted to your account (plus Windows SYSTEM and Administrators) or owner-only on macOS/Linux. Custom vault files are restricted individually; the app does not change permissions on their parent folders.
+- Vault files are restricted to your account plus trusted Windows system accounts. Custom vault files are restricted individually; the app does not change permissions on their parent folders.
 - The password checker runs locally and does not save or send your password. Its bit estimate assumes random character choices; human choices are less random, so common-password and pattern warnings take priority. Its built-in list is limited and cannot check every leaked password. Clear the field when finished.
 - The Windows executable is unsigned, so SmartScreen may warn. **You decide whether to trust and run it.** I do not knowingly include malicious code, but this project has not been independently audited.
 
